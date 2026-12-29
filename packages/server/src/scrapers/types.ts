@@ -71,6 +71,8 @@ export interface ScrapedJob {
   type: string
   locationText?: string
   resort?: string
+  /** The town the posting names when no known resort does (lib/town); stored as meta.scraper.place. */
+  town?: string
   country?: string
   category: CategoryKey
   categoryLabel: string

@@ -8,7 +8,7 @@ Reads seasonal jobs (ski resorts, summer resorts, hospitality, sailing and more)
 
 ## Layout
 
-This code is copied from the private SZN monorepo (`szn-official/szn-new`), which stays the source of truth: change the scraper there, then run `scripts/sync-from-szn-new.sh /path/to/szn-new` and commit here. `scripts/files.txt` lists every file copied (the CLI and everything it imports).
+This code is copied from the private SZN monorepo (`szn-official/szn-new`), which stays the source of truth: change the scraper there, then run `scripts/sync-from-szn-new.sh /path/to/szn-new` and commit here. `scripts/list-files.py` works out every file to copy (the CLI and everything it imports) into `scripts/files.txt`.
 
 - `packages/server`: the scraper (`src/scrapers/cli.ts`) and the shared text/description helpers it uses.
 - `packages/database`: the Prisma schema and client (`@szn/database`).

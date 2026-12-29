@@ -205,7 +205,7 @@ export class ScraperStore {
     this.pendingTouches.set(id, cache)
   }
   private pendingUpdates: { title: string; kind: Outcome; run: () => Promise<unknown> }[] = []
-  private pendingPlaces = new Map<string, { resort: string; country: string | null }>()
+  private pendingPlaces = new Map<string, { resort: string | null; country: string | null; place?: string | null }>()
   private pendingPosted = new Map<string, { at: Date | null; checked: boolean }>()
 
   /**
@@ -230,6 +230,8 @@ export class ScraperStore {
       source: job.sourceId,
       externalId: job.externalId,
       resort: job.resort ?? null,
+      // The town when no resort names the place (lib/town): the board's place for the job.
+      place: job.resort ? null : (job.town ?? null),
       country: job.country ?? null,
       category: job.category,
       // The category the scraper itself stands behind (see categoryIsAuto)
@@ -294,19 +296,29 @@ export class ScraperStore {
         data.status = 'active'
         result = 'reactivated'
       }
+      // A resort the tables learned since this row was stored (e.g. Vail's
+      // smaller mountains, which showed as just "United States"), or the town
+      // / country of a row with no resort (lib/town, 29 Dec 2026): fill the
+      // gap in meta.scraper only, updated_at untouched (no review churn).
+      const placeGap = !prevScraper.resort && (
+        Boolean(job.resort)
+        || (Boolean(job.town) && prevScraper.place !== job.town)
+        || (Boolean(job.country) && prevScraper.country !== job.country)
+      )
+      const fillPlace = () => {
+        if (placeGap) this.pendingPlaces.set(existing.id, { resort: job.resort ?? null, country: job.country ?? null, place: job.resort ? null : (job.town ?? null) })
+      }
       if (result === 'updated' && (ws || photo) && Object.keys(data).every(k => k in derived)) {
         // Only the classification moved: write it without touching updated_at.
         const id = existing.id
         this.pendingUpdates.push({ title: job.title, kind: 'unchanged', run: () => this.db.job_post.update({ where: { id }, data: derived as Prisma.job_postUpdateInput, select: { id: true } }) })
         if (job.pageCache) this.touchPageCache(existing.id, job.pageCache)
+        fillPlace()
         return 'unchanged'
       }
       if (result === 'unchanged') {
         if (job.pageCache) this.touchPageCache(existing.id, job.pageCache)
-        // A resort the tables learned since this row was stored (e.g. Vail's
-        // smaller mountains, which showed as just "United States"): fill the
-        // gap in meta.scraper only, updated_at untouched (no review churn).
-        if (!prevScraper.resort && job.resort) this.pendingPlaces.set(existing.id, { resort: job.resort, country: job.country ?? null })
+        fillPlace()
         return result
       }
       data.meta = { ...meta, scraped: true, scraper: scraperMeta, scraper_archived: false, ...(job.pageCache ? { page_cache: job.pageCache } : {}) } as unknown as Prisma.InputJsonValue
@@ -408,13 +420,15 @@ export class ScraperStore {
       const ids = [...this.pendingPlaces.keys()]
       const resorts = ids.map(id => this.pendingPlaces.get(id)!.resort)
       const countries = ids.map(id => this.pendingPlaces.get(id)!.country)
+      const places = ids.map(id => this.pendingPlaces.get(id)!.place ?? null)
       this.pendingPlaces.clear()
       try {
+        // NULLs are stripped so they never blank a stored value.
         await this.db.$executeRaw`
           UPDATE sznapp.job_post j
           SET meta = jsonb_set(coalesce(j.meta, '{}'::jsonb), '{scraper}',
-                coalesce(j.meta->'scraper', '{}'::jsonb) || jsonb_build_object('resort', v.r, 'country', v.c))
-          FROM unnest(${ids}::text[], ${resorts}::text[], ${countries}::text[]) AS v(id, r, c)
+                coalesce(j.meta->'scraper', '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('resort', v.r, 'country', v.c, 'place', v.p)))
+          FROM unnest(${ids}::text[], ${resorts}::text[], ${countries}::text[], ${places}::text[]) AS v(id, r, c, p)
           WHERE j.id = v.id AND coalesce(j.meta->'scraper'->>'resort', '') = ''`
       } catch (err) {
         out.errors.push(`resort tags: ${err instanceof Error ? err.message : String(err)}`)

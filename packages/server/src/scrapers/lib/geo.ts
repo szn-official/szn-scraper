@@ -346,7 +346,7 @@ export const COUNTRIES: CountryInfo[] = [
   { name: 'Norway', aliases: ['norway', 'norge', 'no'] },
   { name: 'Finland', aliases: ['finland', 'suomi', 'lapland', 'fi'] },
   { name: 'Bulgaria', aliases: ['bulgaria', 'bg'] },
-  { name: 'Canada', aliases: ['canada', 'ca', 'bc', 'british columbia', 'alberta', 'ab', 'quebec', 'qc', 'ontario', 'on'] },
+  { name: 'Canada', aliases: ['canada', 'ca', 'bc', 'british columbia', 'alberta', 'ab', 'quebec', 'qc', 'ontario', 'on', 'yukon', 'yukon territory', 'yt', 'northwest territories', 'manitoba', 'saskatchewan', 'nova scotia', 'new brunswick'] },
   { name: 'United States', aliases: ['united states', 'united states of america', 'usa', 'us', 'colorado', 'co', 'utah', 'ut', 'california', 'vermont', 'vt', 'new hampshire', 'nh', 'wyoming', 'montana', 'mt', 'idaho', 'washington', 'wa', 'oregon', 'maine', 'west virginia', 'wv', 'michigan', 'mi', 'alaska', 'new mexico', 'nevada', 'nv', 'missouri', 'mo', 'indiana', 'ohio', 'pennsylvania', 'minnesota', 'wisconsin'] },
   { name: 'Japan', aliases: ['japan', 'jp', 'hokkaido', 'nagano'] },
   { name: 'Australia', aliases: ['australia', 'au', 'nsw', 'victoria'] },

@@ -2,6 +2,7 @@ import type { RawPosting, ScrapedJob, ScraperPlugin } from './types.js'
 import { canonicalUrl, clip, htmlToText } from './lib/text.js'
 import { categorise, categoryLabel, classifyWorldSeason, detectSeason, isSeasonJob } from './lib/classify.js'
 import { findCountry, findResort } from './lib/geo.js'
+import { townOf } from './lib/town.js'
 import { isJunkPhotoUrl } from '../lib/job-photos.js'
 import { sanePostedAt } from './lib/posted.js'
 import { FILLED_POSTING, SECTION_TITLE } from './adapters/pages.js'
@@ -141,6 +142,8 @@ export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 's
       type,
       locationText: raw.locationText,
       resort: resort?.name,
+      // No known resort: the town the posting names (lib/town), the board's place for it.
+      town: resort ? undefined : townOf(raw, country),
       country,
       category,
       categoryLabel: categoryLabel(category),

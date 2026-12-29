@@ -28,6 +28,7 @@ packages/server/src/scrapers/lib/png-light.ts
 packages/server/src/scrapers/lib/posted.ts
 packages/server/src/scrapers/lib/site-meta.ts
 packages/server/src/scrapers/lib/text.ts
+packages/server/src/scrapers/lib/town.ts
 packages/server/src/scrapers/normalize.ts
 packages/server/src/scrapers/perks-backfill.ts
 packages/server/src/scrapers/photo-backfill.ts
