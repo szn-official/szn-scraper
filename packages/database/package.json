@@ -1,0 +1,24 @@
+{
+  "name": "@szn/database",
+  "version": "1.0.0",
+  "description": "Prisma client for the SZN database (copied from szn-official/szn-new packages/database)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "generate": "prisma generate --schema=prisma/schema.prisma",
+    "build": "tsc && cp src/generated/prisma/internal/query_compiler_fast_bg.* dist/generated/prisma/internal/"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "@types/pg": "8.23.1",
+    "prisma": "7.10.1",
+    "tslib": "2.8.1",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1"
+  }
+}

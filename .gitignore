@@ -1,0 +1,9 @@
+node_modules
+dist
+packages/database/src/generated
+*.tsbuildinfo
+*.log
+.env
+.env.*
+*.env
+.DS_Store

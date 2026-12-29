@@ -1,0 +1,1154 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  // Cloudflare Workers: Rust-free query compiler + pg driver adapter
+  runtime      = "workerd"
+  moduleFormat = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model application {
+  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id                    String                       @db.VarChar(255)
+  job_post_id                String                       @db.VarChar(255)
+  current_stage_id           String?                      @db.VarChar(255)
+  status                     application_status           @default(applied)
+  applied_at                 DateTime                     @default(dbgenerated("CURRENT_DATE")) @db.Date
+  created_at                 DateTime                     @default(now()) @db.Timestamp(6)
+  updated_at                 DateTime                     @default(now()) @db.Timestamp(6)
+  // Unified apply flow (00016): what a SZN application carried.
+  cover_note                 String?
+  answers                    Json?
+  cv_document_id             String?                      @db.VarChar(255)
+  source                     String?                      @db.VarChar(30)
+  submitted_at               DateTime?                    @db.Timestamptz(6)
+  withdrawn_at               DateTime?                    @db.Timestamptz(6)
+  // Employer ATS (00018)
+  rejection_reason           String?
+  stage_changed_at           DateTime?                    @db.Timestamptz(6)
+  application_event          application_event[]
+  application_note           application_note[]
+  email_outbox               email_outbox[]
+  cv_document                user_document?               @relation("application_cv_document", fields: [cv_document_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  guest_application          guest_application[]
+  user                       user                         @relation(fields: [user_id], references: [id], onDelete: Cascade, map: "application_ibfk_1")
+  job_post                   job_post                     @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "application_ibfk_2")
+  current_stage              stage?                       @relation("application_current_stage", fields: [current_stage_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  application_stage_progress application_stage_progress[]
+  stage_response             stage_response[]
+
+  // No @@unique([user_id, job_post_id]) yet: production has duplicate rows, so
+  // application.create guards against new duplicates in code (see 00012).
+  @@index([job_post_id])
+  @@index([user_id])
+  @@index([job_post_id, status])
+  @@index([current_stage_id])
+  @@index([job_post_id, created_at(sort: Desc)], map: "application_job_created_idx")
+}
+
+model application_stage_progress {
+  id             String          @id @db.VarChar(36)
+  application_id String          @db.VarChar(36)
+  stage_id       String          @db.VarChar(36)
+  status         progress_status @default(pending)
+  started_at     DateTime?       @db.Timestamp(6)
+  completed_at   DateTime?       @db.Timestamp(6)
+  notes          String?
+  created_at     DateTime?       @default(now()) @db.Timestamp(6)
+  updated_at     DateTime?       @default(now()) @db.Timestamp(6)
+  application    application     @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "application_stage_progress_ibfk_1")
+  stage          stage           @relation(fields: [stage_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "application_stage_progress_ibfk_2")
+
+  @@unique([application_id, stage_id], map: "asp_application_id_stage_id_idx")
+  @@index([stage_id], map: "asp_stage_id_idx")
+}
+
+model company_gallery_image {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  company_profile_id String          @db.VarChar(255)
+  image_url          String
+  sort_order         Int?            @default(0)
+  created_at         DateTime        @default(now()) @db.Timestamptz(6)
+  company_profile    company_profile @relation(fields: [company_profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([company_profile_id], map: "idx_company_gallery_image_company_profile_id")
+}
+
+model company_key_info_section {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  company_profile_id String          @db.VarChar(255)
+  title              String          @db.VarChar(255)
+  content            String
+  icon               String?         @db.VarChar(50)
+  sort_order         Int?            @default(0)
+  created_at         DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime        @default(now()) @db.Timestamptz(6)
+  company_profile    company_profile @relation(fields: [company_profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([company_profile_id], map: "idx_company_key_info_section_company_profile_id")
+}
+
+model company_location_link {
+  company_profile_id String          @db.VarChar(255)
+  location_id        String          @db.VarChar(255)
+  created_at         DateTime        @default(now()) @db.Timestamptz(6)
+  company_profile    company_profile @relation(fields: [company_profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "company_resort_link_company_profile_id_fkey")
+  location           location        @relation(fields: [location_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "company_resort_link_location_id_fkey")
+
+  @@id([company_profile_id, location_id], map: "company_resort_link_pkey")
+  @@index([company_profile_id], map: "idx_company_resort_link_company_profile_id")
+  @@index([location_id], map: "idx_company_resort_link_location_id")
+}
+
+model company_profile {
+  id                                 String                     @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id                            String?                    @db.VarChar(255)
+  name                               String                     @db.VarChar(255)
+  logo_url                           String?
+  cover_image_url                    String?
+  tagline                            String?                    @db.VarChar(255)
+  description                        String
+  industry                           String?                    @db.VarChar(100)
+  website                            String?
+  email                              String                     @db.VarChar(255)
+  phone                              String                     @db.VarChar(50)
+  address                            String?
+  city                               String?                    @db.VarChar(100)
+  country                            String?                    @db.VarChar(100)
+  social_links                       Json?
+  created_at                         DateTime                   @default(now()) @db.Timestamptz(6)
+  updated_at                         DateTime                   @default(now()) @db.Timestamptz(6)
+  // Admin verification + soft delete (00015)
+  verification_status                String?                    @db.VarChar(20)
+  verified_at                        DateTime?                  @db.Timestamptz(6)
+  verified_by                        String?                    @db.VarChar(255)
+  archived_at                        DateTime?                  @db.Timestamptz(6)
+  archived_by                        String?                    @db.VarChar(255)
+  // When the scraper last read the homepage for logo/cover/socials (00019).
+  enriched_at                        DateTime?                  @db.Timestamptz(6)
+  // The employer's own careers page (00042, employer directory).
+  careers_url                        String?
+  company_claim                      company_claim[]
+  company_gallery_image              company_gallery_image[]
+  company_key_info_section           company_key_info_section[]
+  company_location_link              company_location_link[]
+  user_company_profile_user_idTouser user?                      @relation("company_profile_user_idTouser", fields: [user_id], references: [id], onDelete: Cascade)
+  company_team_member                company_team_member[]
+  company_testimonial                company_testimonial[]
+  company_update                     company_update[]
+  job_post                           job_post[]
+  company_invite                     company_invite[]
+
+  @@index([industry], map: "idx_company_profile_industry")
+  @@index([user_id], map: "idx_company_profile_user_id")
+}
+
+model company_team_member {
+  company_profile_id String                @db.VarChar(255)
+  user_id            String                @db.VarChar(255)
+  status             company_member_status @default(invited)
+  created_at         DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime              @default(now()) @db.Timestamptz(6)
+  ats_permissions    Json?                 @default("{\"can_manage\": false, \"view_level\": \"basic\"}")
+  role_in_company    String?               @db.VarChar(100)
+  company_profile    company_profile       @relation(fields: [company_profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user               user                  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([company_profile_id, user_id])
+  @@index([ats_permissions], map: "idx_company_team_member_ats_permissions", type: Gin)
+  @@index([company_profile_id], map: "idx_company_team_member_company_profile_id")
+  @@index([user_id], map: "idx_company_team_member_user_id")
+}
+
+model company_testimonial {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  company_profile_id String          @db.VarChar(255)
+  author_name        String          @db.VarChar(255)
+  author_role        String?         @db.VarChar(100)
+  quote              String
+  author_avatar_url  String?
+  created_at         DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime        @default(now()) @db.Timestamptz(6)
+  company_profile    company_profile @relation(fields: [company_profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([company_profile_id], map: "idx_company_testimonial_company_profile_id")
+}
+
+model company_update {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  company_profile_id String          @db.VarChar(255)
+  title              String          @db.VarChar(255)
+  content            String?
+  image_url          String?
+  likes              Int?            @default(0)
+  comments           Int?            @default(0)
+  shares             Int?            @default(0)
+  posted_at          DateTime        @default(now()) @db.Timestamptz(6)
+  created_at         DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime        @default(now()) @db.Timestamptz(6)
+  company_profile    company_profile @relation(fields: [company_profile_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([company_profile_id], map: "idx_company_update_company_profile_id")
+}
+
+model industry {
+  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  name             String     @db.VarChar(255)
+  slug             String     @unique @db.VarChar(255)
+  description      String?
+  overview_content String?
+  hero_image       String?    @db.VarChar(500)
+  keywords         String[]
+  meta_title       String?    @db.VarChar(255)
+  meta_description String?
+  created_at       DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime   @default(now()) @db.Timestamptz(6)
+  job_post         job_post[]
+
+}
+
+model job_benefit {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  job_post_id  String   @db.VarChar(255)
+  benefit_text String   @db.VarChar(255)
+  created_at   DateTime @default(now()) @db.Timestamp(6)
+  updated_at   DateTime @default(now()) @db.Timestamp(6)
+  job_post     job_post @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "job_benefit_job_post_fk")
+
+  @@index([job_post_id])
+}
+
+model job_category {
+  id                String     @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  name              String     @db.VarChar(255)
+  is_user_generated Boolean    @default(false)
+  created_at        DateTime   @default(now()) @db.Timestamp(6)
+  updated_at        DateTime   @default(now()) @db.Timestamp(6)
+  job_post          job_post[]
+}
+
+model job_location {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  job_post_id String   @db.VarChar(255)
+  name        String   @db.VarChar(255)
+  latitude    Decimal? @db.Decimal(10, 6)
+  longitude   Decimal? @db.Decimal(10, 6)
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+  updated_at  DateTime @default(now()) @db.Timestamp(6)
+  job_post    job_post @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "job_location_job_post_fk")
+
+  @@index([job_post_id])
+}
+
+model job_location_link {
+  job_post_id String   @db.VarChar
+  location_id String   @db.VarChar
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  job_post    job_post @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  location    location @relation(fields: [location_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([job_post_id, location_id])
+  @@index([location_id], map: "idx_job_location_link_location_id")
+}
+
+model job_media_document {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  job_post_id String   @db.VarChar(255)
+  name        String   @db.VarChar(255)
+  size        Int
+  url         String
+  type        String   @db.VarChar(255)
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+  updated_at  DateTime @default(now()) @db.Timestamp(6)
+  job_post    job_post @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "job_media_document_job_post_fk")
+
+  @@index([job_post_id])
+}
+
+model job_media_photo {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  job_post_id String   @db.VarChar(255)
+  url         String
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+  updated_at  DateTime @default(now()) @db.Timestamp(6)
+  job_post    job_post @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "job_media_photo_job_post_fk")
+
+  @@index([job_post_id])
+}
+
+model job_post {
+  id                         String               @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  title                      String               @db.VarChar(255)
+  // Scraped jobs: the title exactly as the source published it; `title` is the
+  // display title with metadata ("– Seasonal – Full Time", "H/F") stripped (00026).
+  title_raw                  String?              @db.VarChar(500)
+  description                String
+  created_at                 DateTime             @default(now()) @db.Timestamp(6)
+  updated_at                 DateTime             @default(now()) @db.Timestamp(6)
+  company_id                 String               @db.VarChar(255)
+  job_title_id               String?              @db.VarChar(255)
+  status                     String               @default("draft") @db.VarChar(50)
+  application_methods        Json                 @default("[]")
+  application_email          String?              @db.VarChar(255)
+  application_url            String?
+  type                       String?              @db.VarChar(50)
+  salary                     Json?
+  working_hours              String?
+  days_off                   String?
+  requirements               String?
+  start_date                 DateTime?            @db.Timestamp(6)
+  end_date                   DateTime?            @db.Timestamp(6)
+  application_deadline       DateTime?            @db.Timestamp(6)
+  visa_sponsorship_available Boolean?             @default(false)
+  additional_info            String?
+  meta                       Json                 @default("{\"filled\": false, \"urgent\": false, \"featured\": false}")
+  category_id                String?              @db.VarChar(255)
+  benefit_details            String?
+  video_url                  String?
+  logo_url                   String?
+  logo_sizes                 Json?
+  location_id                String?              @db.VarChar(255)
+  industry_id                String?              @db.VarChar(255)
+  references_required        Boolean              @default(false)
+  hidden                     Boolean              @default(false)
+  hidden_at                  DateTime?            @db.Timestamp(6)
+  hidden_by                  String?              @db.VarChar(255)
+  source                     String               @default("internal") @db.VarChar(50)
+  external_url               String?              @db.VarChar(500)
+  source_site                String?              @db.VarChar(100)
+  click_count                Int                  @default(0)
+  screening_questions        Json                 @default("[]")
+  // Admin review of scraped/imported jobs (00015). Needs review while
+  // reviewed_at is null or the job changed after it (updated_at > reviewed_at).
+  review_status              String?              @db.VarChar(20)
+  reviewed_at                DateTime?            @db.Timestamptz(6)
+  reviewed_by                String?              @db.VarChar(255)
+  // Employer ATS (00018): "Close" on the jobs list.
+  closed_reason              String?              @db.VarChar(30)
+  closed_at                  DateTime?            @db.Timestamptz(6)
+  // Hotlinked image from the job's source or its resort (00019).
+  image_url                  String?
+  // Perks the listing states (scraper keyword rules, 00024): {v, accommodation, lift_pass, meals, visa, pay}.
+  perks                      Json?
+  /// Description pre-rendered at scrape time: { v, h, at, html, facts, stats } (lib/description-format.ts).
+  description_clean          Json?
+  /// Stored scene + default photo (00040, lib/job-scene.ts): { v, scene, family, slug, by }.
+  photo                      Json?
+  /// What kind of season (00033): snow | mountain_summer | sea | land | on_the_road. NULL = snow.
+  world                      String?              @db.VarChar(20)
+  /// When it runs (00033): winter_north | summer_north | winter_south | year_round. NULL = the winter of its hemisphere.
+  season                     String?              @db.VarChar(20)
+  /// Months the role runs, 1-12 (may wrap the year: 12 -> 4).
+  season_start               Int?                 @db.SmallInt
+  season_end                 Int?                 @db.SmallInt
+  /// Scraped jobs: when the employer posted it, from the source (00039). NULL = unknown;
+  /// created_at stays the day SZN first saw it. Shown/sorted as least(source_posted_at, created_at).
+  source_posted_at           DateTime?            @db.Timestamp(6)
+  application                application[]
+  external_application       external_application[]
+  saved_job                  saved_job[]
+  guest_application          guest_application[]
+  job_benefit                job_benefit[]
+  job_location               job_location[]
+  job_location_link          job_location_link[]
+  job_media_document         job_media_document[]
+  job_media_photo            job_media_photo[]
+  company_profile            company_profile      @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  job_category               job_category?        @relation(fields: [category_id], references: [id], onUpdate: NoAction, map: "job_post_category_fk")
+  industry                   industry?            @relation(fields: [industry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location                   location?            @relation(fields: [location_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  job_requirement            job_requirement[]
+  stage                      stage[]
+
+  job_view_daily             job_view_daily[]
+  @@index([company_id, status], map: "idx_job_post_company_status")
+  @@index([hidden], map: "idx_job_post_hidden")
+  @@index([industry_id], map: "idx_job_post_industry_id")
+  @@index([location_id], map: "idx_job_post_location_id")
+  @@index([status, created_at(sort: Desc)], map: "idx_job_post_status_created_at")
+  @@index([category_id])
+  @@index([company_id])
+  @@index([job_title_id])
+  @@index([status])
+  @@index([external_url], map: "idx_job_post_external_url")
+  @@index([source, source_site], map: "idx_job_post_source")
+}
+
+model job_requirement {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  job_post_id             String   @db.VarChar(255)
+  category                String   @db.VarChar(50)
+  name                    String   @db.VarChar(255)
+  required                Boolean  @default(true)
+  proficiency_level       String?  @db.VarChar(50)
+  work_authorisation_data Json?
+  created_at              DateTime @default(now()) @db.Timestamp(6)
+  updated_at              DateTime @default(now()) @db.Timestamp(6)
+  job_post                job_post @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "job_requirement_job_post_fk")
+
+  @@index([job_post_id])
+}
+
+model location {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  name                  String                  @db.VarChar(255)
+  type                  String                  @db.VarChar(50)
+  country               String                  @db.VarChar(100)
+  region                String?                 @db.VarChar(100)
+  description           String?
+  latitude              Decimal?                @db.Decimal(10, 7)
+  longitude             Decimal?                @db.Decimal(10, 7)
+  metadata              Json?
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  slug                  String?                 @unique(map: "location_slug_unique") @db.VarChar(255)
+  overview_content      String?
+  hero_image            String?                 @db.VarChar(500)
+  parent_location_id    String?                 @db.VarChar(255)
+  // Published opening day of the current winter + official source page (00024).
+  season_opens_on       DateTime?               @db.Date
+  season_opens_source   String?
+  company_location_link company_location_link[]
+  job_location_link     job_location_link[]
+  job_post              job_post[]
+  location              location?               @relation("locationTolocation", fields: [parent_location_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  other_location        location[]              @relation("locationTolocation")
+
+  @@index([name], map: "idx_location_name")
+  @@index([parent_location_id], map: "idx_location_parent")
+  @@index([slug], map: "idx_location_slug")
+  @@index([type], map: "idx_location_type")
+  @@index([type, country], map: "idx_location_type_country")
+}
+
+model stage {
+  id                         String                       @id @db.VarChar(36)
+  job_post_id                String                       @db.VarChar(36)
+  name                       String                       @db.VarChar(255)
+  description                String?
+  length_minutes             Int                          @default(0)
+  type                       stage_type
+  created_at                 DateTime?                    @default(now()) @db.Timestamp(6)
+  updated_at                 DateTime?                    @default(now()) @db.Timestamp(6)
+  // Employer ATS (00018): board column + order. NULL board_key = derive from type.
+  board_key                  String?                      @db.VarChar(30)
+  position                   Int                          @default(0)
+  application_stage_progress application_stage_progress[]
+  current_applications       application[]                @relation("application_current_stage")
+  job_post                   job_post                     @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_ibfk_1")
+  stage_detail               stage_detail?
+  stage_file                 stage_file[]
+  stage_question             stage_question[]
+  stage_response             stage_response[]
+
+  @@index([job_post_id])
+  @@index([job_post_id, board_key], map: "stage_job_board_idx")
+}
+
+model stage_detail {
+  id                String    @id @db.VarChar(36)
+  stage_id          String    @unique(map: "stage_detail_stage_id_idx") @db.VarChar(36)
+  meeting_platform  String?   @db.VarChar(100)
+  offer_details     String?
+  visa_requirements String?
+  created_at        DateTime? @default(now()) @db.Timestamp(6)
+  updated_at        DateTime? @default(now()) @db.Timestamp(6)
+  stage             stage     @relation(fields: [stage_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_detail_ibfk_1")
+}
+
+model stage_file {
+  id         String    @id @db.VarChar(36)
+  stage_id   String    @db.VarChar(36)
+  file_url   String    @db.VarChar(255)
+  title      String?   @db.VarChar(255)
+  created_at DateTime? @default(now()) @db.Timestamp(6)
+  stage      stage     @relation(fields: [stage_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_file_ibfk_1")
+
+  @@index([stage_id])
+}
+
+model stage_question {
+  id                      String                    @id @db.VarChar(36)
+  stage_id                String                    @db.VarChar(36)
+  question                String
+  question_order          Int                       @default(0)
+  created_at              DateTime?                 @default(now()) @db.Timestamp(6)
+  stage                   stage                     @relation(fields: [stage_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_question_ibfk_1")
+  stage_response_question stage_response_question[]
+  stage_response_video    stage_response_video[]
+
+  @@index([stage_id])
+}
+
+model stage_response {
+  id                             String                           @id @db.VarChar(36)
+  application_id                 String                           @db.VarChar(36)
+  stage_id                       String                           @db.VarChar(36)
+  status                         stage_response_status            @default(in_progress)
+  started_at                     DateTime                         @default(now()) @db.Timestamp(6)
+  completed_at                   DateTime?                        @db.Timestamp(6)
+  admin_notes                    String?
+  created_at                     DateTime                         @default(now()) @db.Timestamp(6)
+  updated_at                     DateTime                         @default(now()) @db.Timestamp(6)
+  application                    application                      @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_response_ibfk_1")
+  stage                          stage                            @relation(fields: [stage_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_response_ibfk_2")
+  stage_response_document_upload stage_response_document_upload[]
+  stage_response_interview       stage_response_interview?
+  stage_response_question        stage_response_question[]
+  stage_response_video           stage_response_video[]
+
+  @@unique([application_id, stage_id], map: "stage_response_app_stage_idx")
+  @@index([stage_id])
+}
+
+model stage_response_document_upload {
+  id                String         @id @db.VarChar(36)
+  stage_response_id String         @db.VarChar(36)
+  document_type     String         @db.VarChar(50)
+  document_url      String         @db.VarChar(255)
+  file_name         String         @db.VarChar(255)
+  file_size         Int
+  mime_type         String         @db.VarChar(100)
+  created_at        DateTime       @default(now()) @db.Timestamp(6)
+  updated_at        DateTime       @default(now()) @db.Timestamp(6)
+  stage_response    stage_response @relation(fields: [stage_response_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_response_document_upload_ibfk_1")
+
+  @@index([stage_response_id], map: "srdu_stage_response_id_idx")
+}
+
+model stage_response_interview {
+  id                String         @id @db.VarChar(36)
+  stage_response_id String         @unique(map: "sri_stage_response_id_idx") @db.VarChar(36)
+  meeting_link      String?        @db.VarChar(255)
+  scheduled_time    DateTime?      @db.Timestamp(6)
+  interviewer_id    String?        @db.VarChar(36)
+  notes             String?
+  recording_url     String?        @db.VarChar(255)
+  created_at        DateTime       @default(now()) @db.Timestamp(6)
+  updated_at        DateTime       @default(now()) @db.Timestamp(6)
+  stage_response    stage_response @relation(fields: [stage_response_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_response_interview_ibfk_1")
+  user              user?          @relation(fields: [interviewer_id], references: [id], map: "stage_response_interview_ibfk_2")
+
+  @@index([interviewer_id], map: "sri_interviewer_id_idx")
+}
+
+model stage_response_question {
+  id                String         @id @db.VarChar(36)
+  stage_response_id String         @db.VarChar(36)
+  question_id       String         @db.VarChar(36)
+  answer_text       String
+  created_at        DateTime       @default(now()) @db.Timestamp(6)
+  updated_at        DateTime       @default(now()) @db.Timestamp(6)
+  stage_response    stage_response @relation(fields: [stage_response_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_response_question_ibfk_1")
+  stage_question    stage_question @relation(fields: [question_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_response_question_ibfk_2")
+
+  @@unique([stage_response_id, question_id], map: "srq_resp_quest_idx")
+  @@index([question_id], map: "srq_question_id_idx")
+}
+
+model stage_response_video {
+  id                String         @id @db.VarChar(36)
+  stage_response_id String         @db.VarChar(36)
+  question_id       String         @db.VarChar(36)
+  video_url         String         @db.VarChar(255)
+  thumbnail_url     String?        @db.VarChar(255)
+  duration_seconds  Int?
+  transcription     String?
+  created_at        DateTime       @default(now()) @db.Timestamp(6)
+  updated_at        DateTime       @default(now()) @db.Timestamp(6)
+  stage_response    stage_response @relation(fields: [stage_response_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_response_video_ibfk_1")
+  stage_question    stage_question @relation(fields: [question_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "stage_response_video_ibfk_2")
+
+  @@unique([stage_response_id, question_id], map: "srv_resp_quest_idx")
+  @@index([question_id], map: "srv_question_id_idx")
+}
+
+model standby_list_category {
+  id                       String                     @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  name                     String                     @db.VarChar(255)
+  slug                     String                     @unique @db.VarChar(255)
+  type                     String                     @db.VarChar(50)
+  description              String?
+  is_active                Boolean                    @default(true)
+  sort_order               Int?                       @default(0)
+  metadata                 Json?                      @default("{}")
+  created_at               DateTime                   @default(now()) @db.Timestamp(6)
+  updated_at               DateTime                   @default(now()) @db.Timestamp(6)
+  standby_list_entity_link standby_list_entity_link[]
+  standby_list_signup      standby_list_signup[]
+
+  @@index([is_active], map: "idx_standby_category_active")
+  @@index([type], map: "idx_standby_category_type")
+}
+
+model standby_list_entity_link {
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  category_id           String                @db.VarChar(255)
+  entity_type           String                @db.VarChar(50)
+  entity_id             String                @db.VarChar(255)
+  created_at            DateTime              @default(now()) @db.Timestamp(6)
+  standby_list_category standby_list_category @relation(fields: [category_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "standby_entity_category_fk")
+
+  @@unique([category_id, entity_type, entity_id])
+  @@index([entity_type, entity_id], map: "idx_standby_entity_link_type_id")
+}
+
+model standby_list_signup {
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id               String                @db.VarChar(255)
+  category_id           String                @db.VarChar(255)
+  status                String                @default("active") @db.VarChar(50)
+  priority              Int?                  @default(1)
+  notes                 String?
+  notify_email          Boolean?              @default(true)
+  notify_sms            Boolean?              @default(false)
+  signed_up_at          DateTime              @default(now()) @db.Timestamp(6)
+  last_notified_at      DateTime?             @db.Timestamp(6)
+  fulfilled_at          DateTime?             @db.Timestamp(6)
+  created_at            DateTime              @default(now()) @db.Timestamp(6)
+  updated_at            DateTime              @default(now()) @db.Timestamp(6)
+  standby_list_category standby_list_category @relation(fields: [category_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "standby_signup_category_fk")
+  user                  user                  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "standby_signup_user_fk")
+
+  @@unique([user_id, category_id])
+  @@index([category_id], map: "idx_standby_signup_category_id")
+  @@index([status], map: "idx_standby_signup_status")
+  @@index([user_id], map: "idx_standby_signup_user_id")
+}
+
+model user {
+  id                                            String                          @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  name                                          String                          @db.VarChar(255)
+  email                                         String                          @unique @db.VarChar(255)
+  date_of_birth                                 DateTime?                       @db.Date
+  resume                                        String?
+  cover_letter                                  String?
+  profile_picture                               String?
+  role                                          user_role
+  created_at                                    DateTime                        @default(now()) @db.Timestamp(6)
+  updated_at                                    DateTime                        @default(now()) @db.Timestamp(6)
+  first_name                                    String?                         @db.VarChar(255)
+  last_name                                     String?                         @db.VarChar(255)
+  location                                      String?
+  bio                                           String?
+  banner_photo                                  String?
+  gender                                        String?                         @db.VarChar(50)
+  phone                                         String?                         @db.VarChar(50)
+  has_drivers_license                           Boolean?
+  drivers_license_details                       String?
+  license_years_held                            String?                         @db.VarChar(50)
+  has_hospitality_experience                    Boolean?
+  has_managerial_experience                     Boolean?
+  has_ski_resort_experience                     Boolean?
+  has_winter_driving_experience                 Boolean?
+  has_teaching_experience                       Boolean?
+  can_complete_season                           Boolean?
+  has_professional_chef_experience              Boolean?
+  chef_experience_years                         String?                         @db.VarChar(20)
+  chef_highest_position                         String?                         @db.VarChar(50)
+  has_formal_culinary_training                  Boolean?
+  chef_food_safety_level                        String?                         @db.VarChar(50)
+  chef_experience_details                       String?
+  instructor_experience_years                   String?                         @db.VarChar(20)
+  passports                                     String[]
+  additional_skills                             String[]
+  drivers_license_types                         String[]
+  preferred_roles                               String[]
+  chef_establishment_types                      String[]
+  chef_cuisine_specialties                      String[]
+  instructor_specializations                    String[]
+  instructor_teaching_languages                 String[]
+  availability                                  Json?
+  // Admin soft delete (00015)
+  archived_at                                   DateTime?                       @db.Timestamptz(6)
+  archived_by                                   String?                         @db.VarChar(255)
+  application                                   application[]
+  company_claim                                 company_claim[]
+  company_profile_company_profile_user_idTouser company_profile[]               @relation("company_profile_user_idTouser")
+  company_team_member                           company_team_member[]
+  job_alert_signup                              job_alert_signup?
+  stage_response_interview                      stage_response_interview[]
+  standby_list_signup                           standby_list_signup[]
+  user_certification                            user_certification[]
+  user_course                                   user_course[]
+  user_document                                 user_document[]
+  external_application                          external_application[]
+  saved_job                                     saved_job[]
+  seeker_preference                             seeker_preference?
+  guest_application_claimed                     guest_application[]
+  user_education                                user_education[]
+  user_experience                               user_experience[]
+  user_gallery_image                            user_gallery_image[]
+  user_instructor_qualification                 user_instructor_qualification[]
+  user_language                                 user_language[]
+  user_media                                    user_media[]
+  user_work_authorization                       user_work_authorization[]
+}
+
+model user_certification {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id    String   @db.VarChar(255)
+  name       String   @db.VarChar(255)
+  active     Boolean
+  created_at DateTime @default(now()) @db.Timestamp(6)
+  updated_at DateTime @default(now()) @db.Timestamp(6)
+  user       user     @relation(fields: [user_id], references: [id], onDelete: NoAction)
+
+  @@index([user_id])
+}
+
+model user_course {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id     String    @db.VarChar(255)
+  institution String    @db.VarChar(255)
+  name        String    @db.VarChar(255)
+  start_date  DateTime? @db.Date
+  end_date    DateTime? @db.Date
+  description String?
+  logo        String?
+  created_at  DateTime  @default(now()) @db.Timestamp(6)
+  updated_at  DateTime  @default(now()) @db.Timestamp(6)
+  user        user      @relation(fields: [user_id], references: [id], onDelete: NoAction)
+
+  @@index([user_id])
+}
+
+model user_document {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id     String   @db.VarChar(255)
+  name        String   @db.VarChar(255)
+  type        String   @db.VarChar(50)
+  file_url    String
+  file_type   String   @db.VarChar(100)
+  upload_date DateTime @db.Timestamp(6)
+  size        Int
+  description String?
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+  updated_at  DateTime @default(now()) @db.Timestamp(6)
+  user        user     @relation(fields: [user_id], references: [id], onDelete: NoAction)
+  applications_sent_with application[] @relation("application_cv_document")
+
+  @@index([user_id])
+}
+
+model user_education {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id     String    @db.VarChar(255)
+  institution String    @db.VarChar(255)
+  degree      String    @db.VarChar(255)
+  start_date  DateTime? @db.Date
+  end_date    DateTime? @db.Date
+  description String?
+  logo        String?
+  created_at  DateTime  @default(now()) @db.Timestamp(6)
+  updated_at  DateTime  @default(now()) @db.Timestamp(6)
+  user        user      @relation(fields: [user_id], references: [id], onDelete: NoAction)
+
+  @@index([user_id])
+}
+
+model user_experience {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id     String    @db.VarChar(255)
+  company     String    @db.VarChar(255)
+  position    String    @db.VarChar(255)
+  start_date  DateTime? @db.Date
+  end_date    DateTime? @db.Date
+  description String?
+  logo        String?
+  current     Boolean?
+  created_at  DateTime  @default(now()) @db.Timestamp(6)
+  updated_at  DateTime  @default(now()) @db.Timestamp(6)
+  user        user      @relation(fields: [user_id], references: [id], onDelete: NoAction)
+
+  @@index([user_id])
+}
+
+model user_gallery_image {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id    String   @db.VarChar(255)
+  image_url  String
+  sort_order Int      @default(0)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  user       user     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, sort_order], map: "idx_user_gallery_image_sort_order")
+  @@index([user_id], map: "idx_user_gallery_image_user_id")
+}
+
+model user_instructor_qualification {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id            String    @db.VarChar(255)
+  type               String    @db.VarChar(50)
+  issuing_body       String    @db.VarChar(255)
+  qualification_name String    @db.VarChar(255)
+  is_active          Boolean
+  obtained_date      DateTime? @db.Date
+  expiry_date        DateTime? @db.Date
+  created_at         DateTime  @default(now()) @db.Timestamp(6)
+  updated_at         DateTime  @default(now()) @db.Timestamp(6)
+  user               user      @relation(fields: [user_id], references: [id], onDelete: NoAction)
+
+  @@index([user_id])
+}
+
+model user_language {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id     String   @db.VarChar(255)
+  language    String   @db.VarChar(100)
+  proficiency String   @db.VarChar(50)
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+  updated_at  DateTime @default(now()) @db.Timestamp(6)
+  user        user     @relation(fields: [user_id], references: [id], onDelete: NoAction)
+
+  @@index([user_id])
+}
+
+model user_media {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id    String   @db.VarChar(255)
+  title      String   @db.VarChar(255)
+  url        String
+  created_at DateTime @default(now()) @db.Timestamp(6)
+  updated_at DateTime @default(now()) @db.Timestamp(6)
+  user       user     @relation(fields: [user_id], references: [id], onDelete: Cascade, map: "user_media_ibfk_1")
+
+  @@index([user_id])
+}
+
+model user_work_authorization {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id    String   @db.VarChar(255)
+  country    String   @db.VarChar(2)
+  status     String   @db.VarChar(50)
+  details    String?
+  created_at DateTime @default(now()) @db.Timestamp(6)
+  updated_at DateTime @default(now()) @db.Timestamp(6)
+  user       user     @relation(fields: [user_id], references: [id], onDelete: NoAction)
+
+  @@index([user_id])
+}
+
+// Global key/value feature flags, toggled live from the admin panel.
+// Used for "preseason" mode (hide public jobs, show alert signup).
+model feature_flag {
+  key        String   @id @db.VarChar(100)
+  enabled    Boolean  @default(false)
+  created_at DateTime @default(now()) @db.Timestamp(6)
+  updated_at DateTime @default(now()) @db.Timestamp(6)
+}
+
+// "Notify me about jobs" signups, captured during preseason.
+// Requires a logged-in account: user_id is required & unique (one alert config
+// per user); email is denormalized from the account for sending.
+// location_ids / category_ids are soft references (no FK) used as alert
+// preferences, matching the job_post.company_id soft-reference convention.
+model job_alert_signup {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id           String    @unique @db.VarChar(255)
+  email             String    @db.VarChar(255)
+  location_ids      String[]  @default([])
+  category_ids      String[]  @default([])
+  status            String    @default("active") @db.VarChar(50)
+  unsubscribe_token String    @unique @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  notified_at       DateTime? @db.Timestamp(6)
+  created_at        DateTime  @default(now()) @db.Timestamp(6)
+  updated_at        DateTime  @default(now()) @db.Timestamp(6)
+  user              user      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "job_alert_signup_user_fk")
+
+  @@index([status], map: "idx_job_alert_signup_status")
+}
+
+enum application_status {
+  applied
+  interviewing
+  rejected
+  pending_confirmation
+  withdrawn
+  offer
+  hired
+}
+
+enum company_member_status {
+  invited
+  active
+}
+
+enum progress_status {
+  pending
+  in_progress
+  completed
+  failed
+}
+
+enum stage_response_status {
+  not_started
+  in_progress
+  completed
+  rejected
+}
+
+enum stage_type {
+  review
+  questionnaire
+  video
+  interview
+  offer
+  hired
+  visa
+  rejected
+}
+
+enum user_role {
+  admin
+  user
+}
+
+// Seeker-side tracker for jobs applied for on the employer's own site
+// (scraped/imported jobs). One row per (user, job). See migration 00016.
+model external_application {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  user_id     String    @db.VarChar(255)
+  job_post_id String    @db.VarChar(255)
+  status      String    @default("clicked") @db.VarChar(20) // saved | clicked | applied | not_applied
+  ref         String?
+  origin      String    @default("web") @db.VarChar(20) // web | device_import
+  clicked_at  DateTime? @db.Timestamptz(6)
+  applied_at  DateTime? @db.Timestamptz(6)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+  user        user      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  job_post    job_post  @relation(fields: [job_post_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, job_post_id], map: "external_application_user_job_key")
+  @@index([user_id, updated_at(sort: Desc)], map: "external_application_user_updated_idx")
+  @@index([job_post_id, status], map: "external_application_job_status_idx")
+}
+
+// Jobs a seasonaire saved (hearted) on the board. See migration 00021.
+// What a job seeker picked in the setup sheet (00029). season is relative:
+// this-winter | next-summer | year-round, resolved at read time.
+model seeker_preference {
+  user_id       String    @id @db.VarChar(255)
+  roles         String[]  @default([])
+  season        String?   @db.VarChar(20)
+  seasons       String[]  @default([])
+  /// "What kind of season?" (00034): snow, mountain_summer, sea, land, on_the_road. Empty = snow.
+  worlds        String[]  @default([])
+  regions       String[]  @default([])
+  resorts       String[]  @default([])
+  board_default Boolean   @default(true)
+  setup_done_at DateTime? @db.Timestamptz(6)
+  setup_skipped Boolean   @default(false)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+  user          user      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+/// Winter waitlist (00032). Unique on lower(email) is in the migration
+/// (Prisma can't express it); written by plain SQL only (lib/seekerSql.ts).
+model season_waitlist {
+  id         BigInt   @id @default(autoincrement())
+  email      String   @db.VarChar(255)
+  user_id    String?  @db.VarChar(255)
+  seasons    String[] @default([])
+  roles      String[] @default([])
+  regions    String[] @default([])
+  source     String   @default("home") @db.VarChar(40)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// CV auto-fill limits (00037): CVs read by the model per user per UTC day.
+/// Written by plain SQL only (web lib/cv/limits.ts).
+model cv_parse_usage {
+  day     DateTime @db.Date
+  user_id String   @db.VarChar(255)
+  count   Int      @default(0)
+  last_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([day, user_id])
+}
+
+model saved_job {
+  user_id     String   @db.VarChar(255)
+  job_post_id String   @db.VarChar(255)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  user        user     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  job_post    job_post @relation(fields: [job_post_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, job_post_id])
+  @@index([user_id, created_at(sort: Desc)], map: "saved_job_user_created_idx")
+}
+
+// A SZN application submitted before the seeker had an account, held against
+// a hashed one-time token and attached on first sign-in. See migration 00016.
+model guest_application {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  token_hash         String       @unique @db.VarChar(64)
+  job_post_id        String       @db.VarChar(255)
+  email              String       @db.VarChar(255)
+  name               String       @db.VarChar(255)
+  phone              String?      @db.VarChar(50)
+  profile_url        String?
+  cover_note         String?
+  answers            Json?
+  status             String       @default("pending") @db.VarChar(20) // pending | claimed
+  claimed_by_user_id String?      @db.VarChar(255)
+  application_id     String?      @db.VarChar(255)
+  created_at         DateTime     @default(now()) @db.Timestamptz(6)
+  expires_at         DateTime     @default(dbgenerated("(now() + '30 days'::interval)")) @db.Timestamptz(6)
+  claimed_at         DateTime?    @db.Timestamptz(6)
+  job_post           job_post     @relation(fields: [job_post_id], references: [id], onDelete: Cascade)
+  claimed_by         user?        @relation(fields: [claimed_by_user_id], references: [id], onDelete: SetNull)
+  application        application? @relation(fields: [application_id], references: [id], onDelete: SetNull)
+
+  @@index([created_at(sort: Desc)], map: "guest_application_created_idx")
+}
+
+/// One row per admin mutation (00015). Append-only.
+model admin_audit_log {
+  id            BigInt   @id @default(autoincrement())
+  actor_id      String   @db.VarChar(255)
+  real_actor_id String?  @db.VarChar(255)
+  action        String   @db.VarChar(100)
+  target_type   String   @db.VarChar(50)
+  target_id     String?  @db.VarChar(255)
+  summary       String?
+  before        Json?
+  after         Json?
+  reason        String?
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([target_type, target_id, created_at(sort: Desc)], map: "admin_audit_log_target_idx")
+  @@index([created_at(sort: Desc)], map: "admin_audit_log_created_idx")
+  @@index([actor_id, created_at(sort: Desc)], map: "admin_audit_log_actor_idx")
+}
+
+/// An employer's request to manage an (imported) company (00015).
+model company_claim {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  company_id      String          @db.VarChar(255)
+  user_id         String          @db.VarChar(255)
+  status          String          @default("pending") @db.VarChar(20)
+  message         String?
+  work_email      String?         @db.VarChar(255)
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  decided_at      DateTime?       @db.Timestamptz(6)
+  decided_by      String?         @db.VarChar(255)
+  decision_note   String?
+  company_profile company_profile @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  user            user            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([status, created_at(sort: Desc)], map: "company_claim_status_idx")
+  @@index([company_id], map: "company_claim_company_idx")
+}
+
+/// Server-side admin impersonation sessions: reason required, hard expiry (00015).
+model admin_impersonation {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  admin_id       String    @db.VarChar(255)
+  target_user_id String    @db.VarChar(255)
+  reason         String
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  expires_at     DateTime  @db.Timestamptz(6)
+  ended_at       DateTime? @db.Timestamptz(6)
+
+  @@index([admin_id, target_user_id, expires_at(sort: Desc)], map: "admin_impersonation_lookup_idx")
+}
+
+// ---------------------------------------------------------------------------
+// Employer ATS (00018)
+
+/// Append-only activity history for an application.
+model application_event {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  application_id String      @db.VarChar(255)
+  job_post_id    String      @db.VarChar(255)
+  actor_user_id  String?     @db.VarChar(255)
+  type           String      @db.VarChar(30) // applied | stage_changed | status_changed | note | email_recorded | withdrawn
+  payload        Json        @default("{}")
+  created_at     DateTime    @default(now()) @db.Timestamptz(6)
+  application    application @relation(fields: [application_id], references: [id], onDelete: Cascade)
+
+  @@index([application_id, created_at(sort: Desc)], map: "application_event_app_created_idx")
+  @@index([job_post_id, created_at(sort: Desc)], map: "application_event_job_created_idx")
+}
+
+/// Private team notes on an application.
+model application_note {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  application_id String      @db.VarChar(255)
+  author_user_id String      @db.VarChar(255)
+  body           String
+  created_at     DateTime    @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime    @default(now()) @db.Timestamptz(6)
+  application    application @relation(fields: [application_id], references: [id], onDelete: Cascade)
+
+  @@index([application_id, created_at(sort: Desc)], map: "application_note_app_created_idx")
+}
+
+/// Candidate emails an employer chose to send. Recorded only: nothing sends them.
+model email_outbox {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  application_id String?      @db.VarChar(255)
+  company_id     String?      @db.VarChar(255)
+  job_post_id    String?      @db.VarChar(255)
+  to_user_id     String?      @db.VarChar(255)
+  to_email       String       @db.VarChar(255)
+  template_key   String       @db.VarChar(50)
+  subject        String       @db.VarChar(300)
+  body           String
+  /// Branded HTML version (@szn/email render). Recorded only, never sent.
+  html           String?
+  /// recorded (ATS, never sent) | queued | sent | skipped | failed (00036)
+  status         String       @default("recorded") @db.VarChar(20)
+  created_by     String       @db.VarChar(255)
+  created_at     DateTime     @default(now()) @db.Timestamptz(6)
+  kind           String?      @db.VarChar(40)
+  dedupe_key     String?      @db.VarChar(255)
+  provider_id    String?      @db.VarChar(100)
+  error          String?
+  sent_at        DateTime?    @db.Timestamptz(6)
+  application    application? @relation(fields: [application_id], references: [id], onDelete: SetNull)
+
+  @@index([company_id, created_at(sort: Desc)], map: "email_outbox_company_created_idx")
+  @@index([application_id], map: "email_outbox_application_idx")
+}
+
+/// Per-user email switches behind the unsubscribe link (00036).
+model email_preference {
+  user_id            String   @id @db.VarChar(255)
+  employer_reminders Boolean  @default(true)
+  updated_at         DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// Views of SZN-posted jobs per UTC day (00038), from the job page beacon.
+model job_view_daily {
+  job_post_id String   @db.VarChar(255)
+  day         DateTime @db.Date
+  views       Int      @default(0)
+  job_post    job_post @relation(fields: [job_post_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([job_post_id, day])
+}
+
+/// Pending team invites. Records only: no email is sent.
+model company_invite {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.VarChar(255)
+  company_id      String          @db.VarChar(255)
+  email           String          @db.VarChar(255)
+  role            String          @default("recruiter") @db.VarChar(30)
+  status          String          @default("pending") @db.VarChar(20)
+  invited_by      String          @db.VarChar(255)
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime        @default(now()) @db.Timestamptz(6)
+  company_profile company_profile @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@index([company_id, created_at(sort: Desc)], map: "company_invite_company_idx")
+}

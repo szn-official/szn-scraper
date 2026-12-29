@@ -1,0 +1,17 @@
+{
+  "name": "@szn/server",
+  "version": "1.0.0",
+  "description": "SZN scraper code (copied from szn-official/szn-new packages/server/src/scrapers and the lib files it imports)",
+  "type": "module",
+  "scripts": {
+    "scrape": "tsx --import ./scripts/register-wasm.mjs src/scrapers/cli.ts"
+  },
+  "dependencies": {
+    "@szn/database": "*"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
+  }
+}
