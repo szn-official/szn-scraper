@@ -59,6 +59,7 @@ export type SourceConfig =
   | (Base & { kind: 'adp'; cid: string })
   | (Base & { kind: 'pages'; careersUrl: string } & PagesConfig)
   | (Base & { kind: 'greenhouse'; boards: string[] })
+  | (Base & { kind: 'cvmanager'; companyId: string; careersUrl: string; seasonalOnly?: boolean })
 
 const ALTERRA_SITES: Array<[site: string, company: string]> = [
   ['MammothMountain', 'Mammoth Mountain'],
@@ -701,4 +702,78 @@ export const DESTINATION_BOARDS: SourceConfig[] = [
   },
 ]
 
-export const SOURCES: SourceConfig[] = [...OWN_SOURCES, ...DIRECTORY_SOURCES, ...EMPLOYER_SOURCES, ...DESTINATION_BOARDS]
+/**
+ * onboard.org (Austrian/South Tyrolean hospitality ATS): the career page lists
+ * /jobs/<id> links and every job page carries JobPosting JSON-LD.
+ */
+function onboardSource(sub: string, o: Omit<Base, 'scope'> & { scope?: SourceScope; companyFromPage?: boolean; maxJobs?: number }): SourceConfig {
+  return {
+    scope: 'ski-employer', ...o, kind: 'pages',
+    careersUrl: `https://${sub}.onboard.org/en/career`,
+    listUrls: [`https://${sub}.onboard.org/en/career`],
+    linkPattern: `^https://${sub.replace(/[-.]/g, (c) => `\\${c}`)}\\.onboard\\.org/(?:[a-z]{2}/)?jobs/[A-Za-z0-9]+(?:\\?from_career_page=true)?$`,
+    maxJobs: o.maxJobs ?? 40,
+  }
+}
+
+/**
+ * European resort employers and groups on public ATS feeds (29 Dec 2026,
+ * resort-by-resort expansion). Each was checked that day: the feed answers
+ * without a login and the employer's own careers page reads it.
+ */
+export const EU_ATS_SOURCES: SourceConfig[] = [
+  // EU_ATS_SOURCES_START
+  {
+    // zermattjobs.ch (Zermatt Hospitality Group: Grand Hotel Zermatterhof, Riffelhaus,
+    // Hotel Simi, Gornergrat restaurants and shops) renders its roles with the
+    // CVManager widget; every job is credited to the branch that hires. Season and
+    // temporary contracts only (the group also lists permanent and apprentice roles).
+    id: 'zermatt-hospitality-group', displayName: 'Zermatt Hospitality Group', kind: 'cvmanager', scope: 'ski-employer',
+    company: 'Zermatt Hospitality Group', careersUrl: 'https://www.zermattjobs.ch/find-your-job/',
+    companyId: '70cb6cde-1fcc-4684-9bf6-afc6613ba62b', seasonalOnly: true,
+    defaultResort: 'Zermatt', defaultCountry: 'Switzerland',
+  },
+  {
+    // Serfaus-Fiss-Ladis tourism board's Jobbörse (same platform as Paznaun-Ischgl):
+    // one page per job with JobPosting JSON-LD naming the hotel, lift company or shop.
+    id: 'board-serfaus-fiss-ladis', displayName: 'Serfaus-Fiss-Ladis job board', kind: 'pages', scope: 'ski-employer',
+    company: 'Serfaus-Fiss-Ladis employer', careersUrl: 'https://www.serfaus-fiss-ladis.at/de/service/arbeiten-in-sfl/jobboerse',
+    listUrls: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `https://www.serfaus-fiss-ladis.at/de/service/arbeiten-in-sfl/jobboerse?page=${n}`),
+    linkPattern: '^https://(?:www\\.)?serfaus-fiss-ladis\\.at/de/service/arbeiten-in-sfl/jobboerse/[^/?]+_job_\\d+$',
+    companyFromPage: true, maxJobs: 150,
+    defaultResort: 'Serfaus', defaultCountry: 'Austria',
+  },
+  // Val Gardena's shared hotel job board (valgardenajobs on onboard.org): each job names its hotel.
+  onboardSource('valgardenajobs', { id: 'board-val-gardena', displayName: 'Val Gardena job board', company: 'Val Gardena employer', companyFromPage: true, maxJobs: 150, defaultResort: 'Selva', defaultCountry: 'Italy' }),
+  // Bergbahnen Sölden (lifts, mountain restaurants; also Hochoetz): onboard career iframe on bergbahnen.soelden.com/jobs.
+  onboardSource('bbsgroup', { id: 'bergbahnen-soelden', displayName: 'Bergbahnen Sölden', company: 'Bergbahnen Sölden', website: 'https://bergbahnen.soelden.com', defaultResort: 'Sölden', defaultCountry: 'Austria' }),
+  onboardSource('central', { id: 'das-central-soelden', displayName: 'Das Central Sölden', company: 'Das Central Sölden', website: 'https://www.central-soelden.com', defaultResort: 'Sölden', defaultCountry: 'Austria' }),
+  // VAYA hotels (Kühtai, Nauders, Obergurgl, Galtür, Fieberbrunn, Zell am See…): resort from each job page.
+  onboardSource('vaya', { id: 'vaya-group', displayName: 'VAYA Group', company: 'VAYA', scope: 'mixed', defaultCountry: 'Austria', maxJobs: 60 }),
+  onboardSource('all-suite', { id: 'all-suite-resorts', displayName: 'All-Suite Resorts', company: 'All-Suite Resorts', scope: 'mixed', defaultCountry: 'Austria' }),
+  onboardSource('goldenerberg', { id: 'hotel-goldener-berg', displayName: 'Hotel Goldener Berg', company: 'Hotel Goldener Berg', website: 'https://www.goldenerberg.at', defaultResort: 'Lech', defaultCountry: 'Austria' }),
+  onboardSource('snow-space', { id: 'snow-space-salzburg', displayName: 'Snow Space Salzburg', company: 'Snow Space Salzburg', website: 'https://www.snow-space.com', defaultResort: 'Flachau', defaultCountry: 'Austria' }),
+  onboardSource('schlosshotelkitzbuehel', { id: 'schlosshotel-kitzbuehel', displayName: 'Schlosshotel Kitzbühel', company: 'Schlosshotel Kitzbühel', website: 'https://www.schlosshotel-kitzbuehel.com', defaultResort: 'Kitzbühel', defaultCountry: 'Austria' }),
+  {
+    // Sunweb (Dutch-run ski and sun operator): resort reps, guides and its Val Thorens
+    // hotel crew on Recruitee (jobs.sunwebgroup.com); mixed, so office and summer roles drop.
+    id: 'sunweb', displayName: 'Sunweb', kind: 'recruitee', scope: 'mixed',
+    company: 'Sunweb', website: 'https://www.sunweb.co.uk', subdomain: 'sunwebgroup',
+  },
+  {
+    // Belambra clubs (mountain and seaside): only jobs at a ski resort pass (mixed).
+    id: 'belambra', displayName: 'Belambra', kind: 'teamtailor', scope: 'mixed',
+    company: 'Belambra', website: 'https://www.belambra.fr', host: 'recrute.belambra.fr', defaultCountry: 'France',
+  },
+  {
+    // MMV mountain residences and club hotels (DigitalRecruiters; listing is client-rendered,
+    // its sitemap lists the live adverts; robots Crawl-delay: 10).
+    id: 'mmv', displayName: 'MMV', kind: 'pages', scope: 'mixed',
+    company: 'MMV', website: 'https://www.mmv.fr', careersUrl: 'https://recrutement.mmv.fr/fr/annonces',
+    listUrls: ['https://recrutement.mmv.fr/fr/sitemap.xml'],
+    linkPattern: '^https://recrutement\\.mmv\\.fr/fr/annonce/\\d+-[a-z0-9-]+$', maxJobs: 30, defaultCountry: 'France',
+  },
+  // EU_ATS_SOURCES_END
+]
+
+export const SOURCES: SourceConfig[] = [...OWN_SOURCES, ...DIRECTORY_SOURCES, ...EMPLOYER_SOURCES, ...DESTINATION_BOARDS, ...EU_ATS_SOURCES]

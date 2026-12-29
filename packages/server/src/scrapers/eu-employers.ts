@@ -3353,16 +3353,14 @@ export const EU_EMPLOYERS: DirectoryEmployer[] = [
   "name": "Das Central Sölden",
   "type": "hotel",
   "website": "https://www.central-soelden.com",
-  "careersUrl": "https://www.central-soelden.com/team/offene-stellen",
+  "careersUrl": "https://central.onboard.org/de/jobs",
   "resorts": [
    "Sölden"
   ],
   "country": "Austria",
-  "description": "Five-star hotel in Sölden.",
+  "description": "Five-star hotel in the centre of Sölden in the Ötztal, run by Skiliftgesellschaft Sölden-Hochsölden, with several restaurants including a wine bar, a fondue cellar and a traditional Wirtshaus.",
   "socials": {},
-  "scrape": {
-   "mode": "auto"
-  }
+  "scrape": null
  },
  {
   "id": "hotel-alpenfriede-hochsolden",
@@ -3673,11 +3671,9 @@ export const EU_EMPLOYERS: DirectoryEmployer[] = [
    "Zermatt"
   ],
   "country": "Switzerland",
-  "description": "Five-star hotel in Zermatt.",
+  "description": "Five-star hotel in the heart of Zermatt that has welcomed guests since 1879, part of Zermatt Hospitality Group; hires reception, service, kitchen and spa staff for the winter season.",
   "socials": {},
-  "scrape": {
-   "mode": "auto"
-  }
+  "scrape": null
  },
  {
   "id": "elysian-collection",
@@ -3981,6 +3977,213 @@ export const EU_EMPLOYERS: DirectoryEmployer[] = [
    "titleFrom": "page",
    "scope": "ski-employer"
   }
+ },
+ {
+  "id": "bergbahnen-solden",
+  "name": "Bergbahnen Sölden",
+  "type": "ski resort",
+  "website": "https://bergbahnen.soelden.com",
+  "careersUrl": "https://bergbahnen.soelden.com/jobs",
+  "resorts": [
+   "Sölden"
+  ],
+  "country": "Austria",
+  "description": "Lift company of the Sölden ski area in the Ötztal, including the Rettenbach and Tiefenbach glaciers, with partner area Hochoetz; hires lift, piste, ticket-office and mountain-restaurant staff each winter.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "vaya",
+  "name": "VAYA",
+  "type": "hotel",
+  "website": "",
+  "careersUrl": "https://vaya.onboard.org/jobs",
+  "resorts": [
+   "Kühtai",
+   "Obergurgl",
+   "Nauders",
+   "Galtür",
+   "Fieberbrunn",
+   "Saalbach",
+   "St Anton",
+   "Seefeld"
+  ],
+  "country": "Austria",
+  "description": "Austrian hotel group with apartment and resort hotels in ski villages including Kühtai, Nauders, Obergurgl (The Crystal), Galtür, Fieberbrunn, Saalbach, St. Anton and Seefeld; offers free staff accommodation.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "hotel-goldener-berg",
+  "name": "Hotel Goldener Berg",
+  "type": "hotel",
+  "website": "https://goldenerberg.at",
+  "careersUrl": "https://goldenerberg.onboard.org/en/career",
+  "resorts": [
+   "Lech"
+  ],
+  "country": "Austria",
+  "description": "Four-star superior hotel on the sunny Oberlech plateau above Lech am Arlberg, describing itself as a holistic selfcare hotel; recruits service, reception and kitchen staff on season or year contracts.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "snow-space-salzburg",
+  "name": "Snow Space Salzburg",
+  "type": "ski resort",
+  "website": "https://www.snow-space.com",
+  "careersUrl": "https://snow-space.onboard.org/en/career",
+  "resorts": [
+   "Flachau"
+  ],
+  "country": "Austria",
+  "description": "Lift company of the Snow Space Salzburg ski area linking Flachau, Wagrain and St. Johann-Alpendorf in Ski amadé, with about 120 km of pistes and 45 lifts; hires lift staff each winter.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "schlosshotel-kitzbuhel",
+  "name": "Schlosshotel Kitzbühel",
+  "type": "hotel",
+  "website": "https://www.schlosshotel-kitzbuehel.com",
+  "careersUrl": "https://schlosshotelkitzbuehel.onboard.org/jobs",
+  "resorts": [
+   "Kitzbühel"
+  ],
+  "country": "Austria",
+  "description": "Luxury hotel at Ried Kaps in Kitzbühel looking onto the Hahnenkamm, recruiting reception, service, kitchen and housekeeping staff for its winter and summer seasons.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "zermatt-hospitality-group",
+  "name": "Zermatt Hospitality Group",
+  "type": "hotel",
+  "website": "https://www.zermattjobs.ch",
+  "careersUrl": "https://www.zermattjobs.ch/find-your-job/",
+  "resorts": [
+   "Zermatt"
+  ],
+  "country": "Switzerland",
+  "description": "Zermatt hotel and restaurant group behind the Grand Hotel Zermatterhof, Hotel Simi, Restaurant Riffelhaus and the Gornergrat mountain restaurants and shops; recruits through zermattjobs.ch.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "sunweb",
+  "name": "Sunweb",
+  "type": "tour operator",
+  "website": "https://www.sunweb.co.uk",
+  "careersUrl": "https://jobs.sunwebgroup.com",
+  "resorts": [
+   "Val Thorens"
+  ],
+  "country": "France",
+  "description": "Rotterdam-based ski and sun holiday operator (Sunweb Group) that recruits winter guides across the Alps and hotel crew such as receptionists for its own hotel in Val Thorens.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "belambra",
+  "name": "Belambra",
+  "type": "hotel",
+  "website": "https://www.belambra.fr",
+  "careersUrl": "https://recrute.belambra.fr/jobs",
+  "resorts": [
+   "Les Deux Alpes",
+   "Morzine",
+   "Les Menuires",
+   "Les Arcs"
+  ],
+  "country": "France",
+  "description": "French holiday-club operator with mountain clubs in ski resorts such as Les Deux Alpes, Morzine, Les Menuires and Flaine/Les Carroz, hiring cooks, waiters, housekeeping and maintenance staff each winter.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "mmv",
+  "name": "MMV",
+  "type": "hotel",
+  "website": "https://www.mmv.fr",
+  "careersUrl": "https://recrutement.mmv.fr/fr/annonces",
+  "resorts": [
+   "La Plagne",
+   "Val Thorens"
+  ],
+  "country": "France",
+  "description": "French operator of club hotels and holiday residences in Alpine ski resorts such as La Plagne and Val Thorens, recruiting cooks, bar, housekeeping and reception staff for the winter season.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "berghotel-schatzalp",
+  "name": "Berghotel Schatzalp",
+  "type": "hotel",
+  "website": "https://www.schatzalp.ch",
+  "careersUrl": "https://cvmanager.ch/career/berghotel_schatzalp",
+  "resorts": [
+   "Davos"
+  ],
+  "country": "Switzerland",
+  "description": "Historic ski hotel 300 m above Davos on a sunny terrace, reached by its own funicular, with its own Slow Mountain ski area, terrace and panorama restaurants; hires seasonal service and kitchen staff.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "waldhotel-arosa",
+  "name": "Waldhotel Arosa",
+  "type": "hotel",
+  "website": "https://www.waldhotel.ch",
+  "careersUrl": "https://cvmanager.ch/career/waldhotel_ag",
+  "resorts": [
+   "Arosa"
+  ],
+  "country": "Switzerland",
+  "description": "Four-star superior hotel at 1,800 m directly on the ski slope in Arosa, recruiting front office, service and kitchen staff for the winter season.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "hotel-lenzerhorn",
+  "name": "Hotel Lenzerhorn",
+  "type": "hotel",
+  "website": "https://hotel-lenzerhorn.ch",
+  "careersUrl": "https://cvmanager.ch/career/hotel_lenzerhorn_spa_wellness8",
+  "resorts": [
+   "Lenzerheide"
+  ],
+  "country": "Switzerland",
+  "description": "Hotel in the centre of Lenzerheide with its annex Hotel Spescha, four restaurants, three bars and a spa; offers staff accommodation for winter season roles in kitchen, service, reception and housekeeping.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "silvretta-montafon",
+  "name": "Silvretta Montafon",
+  "type": "ski resort",
+  "website": "https://www.silvretta-montafon.at",
+  "careersUrl": "https://www.silvretta-montafon.at/en/careers",
+  "resorts": [
+   "Montafon"
+  ],
+  "country": "Austria",
+  "description": "Lift company of the Silvretta Montafon ski area above Schruns and Gaschurn in Vorarlberg, hiring lift operators and other seasonal staff for the winter.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "bergbahnen-fieberbrunn",
+  "name": "Bergbahnen Fieberbrunn",
+  "type": "ski resort",
+  "website": "https://www.fieberbrunn.com",
+  "careersUrl": "https://www.fieberbrunn.com/jobs",
+  "resorts": [
+   "Fieberbrunn"
+  ],
+  "country": "Austria",
+  "description": "Lift company of Fieberbrunn, part of the Skicircus Saalbach Hinterglemm Leogang Fieberbrunn, recruiting lift and car-park staff for the winter season (early December to early April).",
+  "socials": {},
+  "scrape": null
  }
 ]
 // EU_EMPLOYERS_JSON_END

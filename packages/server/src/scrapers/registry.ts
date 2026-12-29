@@ -4,7 +4,7 @@ import { fetchWorkdaySites } from './adapters/workday.js'
 import {
   fetchBamboo, fetchPinpoint, fetchSmartRecruiters, fetchSuccessFactorsFeed, fetchTeamtailor,
 } from './adapters/feeds.js'
-import { adpJobUrl, fetchAdp, fetchBreezy, fetchGreenhouse, fetchManatal, fetchPersonio, fetchRecruitee, fetchWorkable } from './adapters/ats.js'
+import { adpJobUrl, fetchAdp, fetchBreezy, fetchGreenhouse, fetchCvManager, fetchManatal, fetchPersonio, fetchRecruitee, fetchWorkable } from './adapters/ats.js'
 import { fetchPages } from './adapters/pages.js'
 
 function sourceUrlOf(c: SourceConfig): string {
@@ -23,6 +23,7 @@ function sourceUrlOf(c: SourceConfig): string {
     case 'adp': return adpJobUrl(c.cid, '').replace(/&jobId=&/, '&')
     case 'pages': return c.careersUrl
     case 'greenhouse': return `https://job-boards.greenhouse.io/${c.boards[0]}`
+    case 'cvmanager': return c.careersUrl
   }
 }
 
@@ -40,6 +41,7 @@ function sourceSiteOf(c: SourceConfig): string {
     case 'manatal': return `${host}/${c.slug}`.slice(0, 100)
     case 'adp': return `${host}/${c.cid}`.slice(0, 100)
     case 'greenhouse': return `${host}/${c.boards[0]}`.slice(0, 100)
+    case 'cvmanager': return `cvmanager.ch/${c.companyId}`.slice(0, 100)
     default: return host
   }
 }
@@ -65,6 +67,7 @@ function buildPlugin(c: SourceConfig): ScraperPlugin {
       case 'adp': return fetchAdp(c.cid, c.company, scoped)
       case 'pages': return fetchPages(c, c.company, scoped)
       case 'greenhouse': return fetchGreenhouse(c.boards, c.company, scoped)
+      case 'cvmanager': return fetchCvManager(c.companyId, c.company, scoped, { seasonalOnly: c.seasonalOnly })
     }
   }
   return {

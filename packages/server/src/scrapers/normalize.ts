@@ -16,7 +16,9 @@ export type NormalizeResult =
 // the full posting stays one click away on the employer's site.
 export const MAX_DESCRIPTION = 8_000
 
-const OPEN_APPLICATION_RE = /^(open|general|spontaneous|unsolicited) application\b|^(spontanans[öo]kan|initiativbewerbung|candidature spontan[ée]e|candidatura spontanea|avoin hakemus|[åa]pen s[øo]knad)\b/i
+const OPEN_APPLICATION_RE = /^[[(]?\s*((open|general|spontaneous|speculative|unsolicited) application\b|(spontanans[öo]kan|initiativbewerbung|spontanbewerbung|candidature spontan[ée]e|candidatura spontanea|avoin hakemus|[åa]pen s[øo]knad)\b)/i
+/** Multi-year apprenticeships (Lehre, Lehrstelle, apprendistato) are local training, not season work (29 Dec 2026). */
+const APPRENTICESHIP_RE = /^(lehre|lehrling|lehrstelle|lehrberuf|ausbildung zum|ausbildung zur|apprenticeship|apprendistato|apprentissage)\b|\b(lehrling|lehrstelle|apprentice|apprenticeship)\b/i
 
 /**
  * Whether a stored description is complete enough to skip the per-job detail
@@ -49,6 +51,7 @@ export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 's
 
   // "Open application" placeholders are a way to apply, not a job
   if (OPEN_APPLICATION_RE.test(title)) return { ok: false, reason: 'open application' }
+  if (APPRENTICESHIP_RE.test(title)) return { ok: false, reason: 'apprenticeship' }
 
   if (plugin.excludeLocation && raw.locationText && plugin.excludeLocation.test(raw.locationText)) {
     return { ok: false, reason: 'excluded location' }

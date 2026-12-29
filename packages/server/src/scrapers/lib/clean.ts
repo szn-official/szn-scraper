@@ -55,6 +55,8 @@ function trimMeta(seg: string): string {
     const m = META_TAIL.exec(s)
     // "jobs for a ski season" / "wage of $26/hour" read as prose: keep them.
     if (m && m.index > 0 && !STOPWORD_END.test(s.slice(0, m.index))) s = s.slice(0, m.index)
+    // "… für die Wintersaison 26/27": the season went, so the dangling "für die" goes too
+    s = s.replace(/\s+(?:für|fuer|fur)\s+(?:die|den|das|unsere?n?)\s*$/i, '')
     s = s.replace(/[\s\-–—|,:/]+$/, '').trim()
     if (s === before) break
   }

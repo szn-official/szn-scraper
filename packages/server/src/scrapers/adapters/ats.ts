@@ -330,3 +330,91 @@ export async function fetchGreenhouse(boards: string[], company: string, ctx: Ad
   }
   return out
 }
+
+// ── CVManager (Swiss hotel ATS): api.cvmanager.ch GetPublicVacanciesByCompany ──
+// The same POST the employer's careers-page widget makes (zermattjobs.ch loads
+// dev.marseco.ch/snippet/cvmanager/<group>/cv_script.js, which calls it with
+// the group's companyId). One request lists every branch's vacancies; each
+// vacancy names its branch (the hotel or restaurant that hires).
+
+export interface CvManagerVacancy {
+  IdVacancy: number
+  IsInitiative?: boolean | null
+  BranchName?: string | null
+  BranchCity?: string | null
+  BranchZip?: string | null
+  Region?: string | null
+  EmploymentType?: string | null
+  DateFrom?: string | null
+  DateTo?: string | null
+  StartDate?: string | null
+  EndDate?: string | null
+  JobadUrl?: string | null
+  WorkloadFrom?: string | null
+  WorkloadTo?: string | null
+  VacancyMultilanguage?: Array<{
+    LanguageCode?: string
+    Title?: string | null
+    JobDescriptionTitle?: string | null
+    JobDescription?: string | null
+    OfferTitle?: string | null
+    Offer?: string | null
+    SearchedProfileTitle?: string | null
+    SearchedProfile?: string | null
+    AdditionalJobDescriptionTitle?: string | null
+    AdditionalJobDescription?: string | null
+  }>
+}
+
+/** CVManager contract types that are season or short-term work. */
+export const CVMANAGER_SEASONAL = new Set(['ZeitvertragSaison', 'Zeitvertrag/Saison', 'Temporär', 'Nebenerwerb'])
+const CVMANAGER_TYPE_EN: Record<string, string> = {
+  ZeitvertragSaison: 'Seasonal contract', 'Zeitvertrag/Saison': 'Seasonal contract', 'Temporär': 'Temporary',
+  Nebenerwerb: 'Part-time', Festanstellung: 'Permanent', Praktikum: 'Internship', Lehrstelle: 'Apprenticeship', Freelance: 'Freelance',
+}
+
+/** "/Date(1797811200000)/" -> Date */
+export function cvManagerDate(v?: string | null): Date | undefined {
+  const m = /\/Date\((-?\d+)/.exec(v ?? '')
+  return m ? new Date(Number(m[1])) : undefined
+}
+
+/** "Zermatt Hospitality Group AG - Retail" -> "Zermatt Hospitality Group" (legal form and unit dropped). */
+export function cvManagerBranch(name?: string | null): string | undefined {
+  const n = (name ?? '').replace(/\s+-\s+.*$/, '').replace(/\s+(AG|GmbH|SA|Sàrl|S\.A\.)$/i, '').trim()
+  return n || undefined
+}
+
+export function parseCvManager(list: CvManagerVacancy[], company: string, opts: { seasonalOnly?: boolean } = {}): RawPosting[] {
+  return list.filter(v => !v.IsInitiative && v.JobadUrl && (!opts.seasonalOnly || CVMANAGER_SEASONAL.has(v.EmploymentType ?? ''))).map(v => {
+    const langs = v.VacancyMultilanguage ?? []
+    const t = langs.find(l => l.LanguageCode === 'en' && l.Title) ?? langs.find(l => l.Title) ?? {}
+    const block = (title?: string | null, body?: string | null) => (body ? `${title ? `<h3>${title}</h3>` : ''}${body}` : '')
+    const workload = v.WorkloadFrom ? (v.WorkloadFrom === v.WorkloadTo || !v.WorkloadTo ? v.WorkloadFrom : `${v.WorkloadFrom}-${v.WorkloadTo}`) : ''
+    return {
+      externalId: String(v.IdVacancy),
+      title: (t.Title ?? '').trim(),
+      url: `https://cvmanager.ch${v.JobadUrl}`,
+      applyUrl: `https://cvmanager.ch/applicants/applyforvacancyview/${v.IdVacancy}`,
+      descriptionHtml: [
+        block(t.JobDescriptionTitle, t.JobDescription), block(t.OfferTitle, t.Offer),
+        block(t.SearchedProfileTitle, t.SearchedProfile), block(t.AdditionalJobDescriptionTitle, t.AdditionalJobDescription),
+      ].join('\n'),
+      locationText: [v.BranchCity || v.Region, 'Switzerland'].filter(Boolean).join(', '),
+      city: v.BranchCity || v.Region || undefined,
+      country: 'CH',
+      employmentType: [CVMANAGER_TYPE_EN[v.EmploymentType ?? ''] ?? v.EmploymentType, workload].filter(Boolean).join(', ') || undefined,
+      companyName: cvManagerBranch(v.BranchName) ?? company,
+      postedAt: cvManagerDate(v.DateFrom),
+      endDate: cvManagerDate(v.EndDate),
+      validThrough: cvManagerDate(v.DateTo),
+    }
+  }).filter(p => p.title)
+}
+
+export async function fetchCvManager(companyId: string, company: string, ctx: AdapterContext, opts: { seasonalOnly?: boolean } = {}) {
+  const list = await ctx.http.json<CvManagerVacancy[]>('https://api.cvmanager.ch/CareerPageDTO/GetPublicVacanciesByCompany/', {
+    method: 'POST', body: JSON.stringify({ companyId }),
+  })
+  return parseCvManager(Array.isArray(list) ? list : [], company, opts)
+}
