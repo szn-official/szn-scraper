@@ -137,7 +137,21 @@ export function parsePinpoint(res: PinpointResponse, company: string): RawPostin
     employmentType: p.employment_type_text,
     companyName: company,
     salaryText: p.compensation_visible ? p.compensation : undefined,
+    validThrough: pinpointDate(p.deadline_at),
   }))
+}
+
+/** Pinpoint's deadline_at, e.g. "Thu 2026-12-31 10:59 PM GMT (UTC+00:00)". */
+export function pinpointDate(s: string | undefined): Date | undefined {
+  const m = s?.match(/(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{1,2}):(\d{2})\s*(AM|PM)?)?/i)
+  if (!m) return undefined
+  let h = Number(m[4] ?? 23)
+  const min = Number(m[5] ?? 59)
+  if (m[6]) h = (h % 12) + (/pm/i.test(m[6]) ? 12 : 0)
+  const off = s!.match(/UTC([+-])(\d{2}):(\d{2})/)
+  const offMin = off ? (off[1] === '-' ? -1 : 1) * (Number(off[2]) * 60 + Number(off[3])) : 0
+  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), h, min) - offMin * 60_000
+  return Number.isNaN(t) ? undefined : new Date(t)
 }
 
 /**

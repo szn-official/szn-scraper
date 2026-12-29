@@ -331,7 +331,9 @@ export class ScraperStore {
         fillPlace()
         return result
       }
-      data.meta = { ...meta, scraped: true, scraper: scraperMeta, scraper_archived: false, ...(job.pageCache ? { page_cache: job.pageCache } : {}) } as unknown as Prisma.InputJsonValue
+      // Found and open again: drop the closed / missing notes of an earlier run.
+      const keep = Object.fromEntries(Object.entries(meta).filter(([k]) => !RUN_NOTES.has(k)))
+      data.meta = { ...keep, scraped: true, scraper: scraperMeta, scraper_archived: false, ...(job.pageCache ? { page_cache: job.pageCache } : {}) } as unknown as Prisma.InputJsonValue
       data.updated_at = new Date()
       const id = existing.id
       this.pendingUpdates.push({ title: job.title, kind: result, run: () => this.db.job_post.update({ where: { id }, data, select: { id: true } }) })
@@ -504,6 +506,71 @@ export class ScraperStore {
           meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('scraper_archived', true, 'scraper_archived_at', ${at}::text)
       WHERE id = ANY(${ids}) AND status = 'active'`
   }
+
+  /**
+   * Archive held jobs the source still shows but says are not open (fully
+   * recruited, applications closed, season over). scraper_archived lets a
+   * later run bring one back if the employer reopens it; the reason is kept
+   * in meta.scraper_closed.
+   */
+  async archiveClosed(closed: Map<string, { reason: string; evidence?: string }>): Promise<number> {
+    if (!closed.size) return 0
+    const at = new Date().toISOString()
+    let n = 0
+    for (const [id, c] of closed) {
+      const note = JSON.stringify({ reason: c.reason, evidence: c.evidence?.slice(0, 300) ?? null, at })
+      n += await this.db.$executeRaw`
+        UPDATE sznapp.job_post
+        SET status = 'archived', updated_at = now(),
+            meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('scraper_archived', true, 'scraper_archived_at', ${at}::text, 'scraper_closed', ${note}::jsonb)
+        WHERE id = ${id} AND status = 'active'`
+    }
+    return n
+  }
+
+  /**
+   * Jobs a run didn't find but couldn't expire (the source was only partly
+   * read, or found far fewer than we hold) get a miss; at MISSES_TO_ARCHIVE
+   * consecutive misses they are archived like any job gone from its source
+   * (scraper_archived, so they come back if they reappear). Jobs found this
+   * run lose their misses. Returns how many were archived.
+   */
+  async noteMissing(existing: Map<string, ExistingJob>, seen: Set<string>): Promise<number> {
+    const missing: string[] = []
+    const found: string[] = []
+    for (const [url, row] of existing) {
+      if (row.status !== 'active') continue
+      if (seen.has(url)) {
+        if (metaOf(row).scraper_misses !== undefined) found.push(row.id)
+      } else missing.push(row.id)
+    }
+    if (found.length) {
+      await this.db.$executeRaw`
+        UPDATE sznapp.job_post SET meta = meta - 'scraper_misses'
+        WHERE id = ANY(${found}) AND meta ? 'scraper_misses'`
+    }
+    if (!missing.length) return 0
+    const at = new Date().toISOString()
+    await this.db.$executeRaw`
+      UPDATE sznapp.job_post
+      SET meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('scraper_misses', coalesce((meta->>'scraper_misses')::int, 0) + 1)
+      WHERE id = ANY(${missing}) AND status = 'active'`
+    return this.db.$executeRaw`
+      UPDATE sznapp.job_post
+      SET status = 'archived', updated_at = now(),
+          meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('scraper_archived', true, 'scraper_archived_at', ${at}::text, 'scraper_missing', true)
+      WHERE id = ANY(${missing}) AND status = 'active' AND (meta->>'scraper_misses')::int >= ${MISSES_TO_ARCHIVE}`
+  }
+}
+
+/** Notes an earlier run left on a job it couldn't find or found closed; dropped once it is open again. */
+const RUN_NOTES = new Set(['scraper_closed', 'scraper_missing', 'scraper_misses'])
+
+/** Consecutive runs a job may be missing from a partly read source before it is archived. */
+export const MISSES_TO_ARCHIVE = 2
+
+function metaOf(row: Pick<ExistingJob, 'meta'>): Record<string, unknown> {
+  return row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta) ? row.meta as Record<string, unknown> : {}
 }
 
 /** What the photo scene reads from a scraped job (world/season as the classifier just set them). */

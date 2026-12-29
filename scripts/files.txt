@@ -17,6 +17,7 @@ packages/server/src/scrapers/eu-employers.ts
 packages/server/src/scrapers/index.ts
 packages/server/src/scrapers/lib/classify.ts
 packages/server/src/scrapers/lib/clean.ts
+packages/server/src/scrapers/lib/closed.ts
 packages/server/src/scrapers/lib/company-bio.ts
 packages/server/src/scrapers/lib/company-clean.ts
 packages/server/src/scrapers/lib/geo.ts

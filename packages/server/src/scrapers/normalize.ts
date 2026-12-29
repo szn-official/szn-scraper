@@ -6,11 +6,13 @@ import { townOf } from './lib/town.js'
 import { isJunkPhotoUrl } from '../lib/job-photos.js'
 import { sanePostedAt } from './lib/posted.js'
 import { FILLED_POSTING, SECTION_TITLE } from './adapters/pages.js'
+import { closedPosting } from './lib/closed.js'
 import { cleanJobTitle, dedupeLocationText, isPartTime, isYearRound, stripLeadingNav } from './lib/clean.js'
 
 export type NormalizeResult =
   | { ok: true; job: ScrapedJob; reason: string }
-  | { ok: false; reason: string }
+  /** closed: the employer still shows it but it isn't open (full, closed, ended); a held copy is archived. */
+  | { ok: false; reason: string; closed?: boolean; evidence?: string }
 
 // Free-tier headroom: scraped text is third-party data we only summarise;
 // the full posting stays one click away on the employer's site.
@@ -70,7 +72,11 @@ export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 's
   // Generic careers-page readers: a heading or link must name a role ("Chalet
   // Host", "Chef de partie"), not "Our benefits" or "Life in resort".
   if (plugin.requireRole && (categorise(title, raw.department) === 'other' || SECTION_TITLE.test(title))) return { ok: false, reason: 'no role in title' }
-  if (plugin.requireRole && FILLED_POSTING.test(title)) return { ok: false, reason: 'filled' }
+  if (plugin.requireRole && FILLED_POSTING.test(title)) return { ok: false, reason: 'filled', closed: true }
+  // Full, closed, waitlist-only or a season that is over, on any source
+  // (George 29 Dec 2026: never list jobs that are full or not actively hiring).
+  const closed = closedPosting(title, description, now, { openUntil: saneDeadline(raw.validThrough, now) })
+  if (closed.reason) return { ok: false, reason: `closed: ${closed.reason}`, closed: true, evidence: closed.evidence }
 
   const fromTitle = findResort(title)
   const resort = (plugin.preferTitleResort ? fromTitle : undefined)
@@ -125,7 +131,7 @@ export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 's
   // A role whose stated end date has passed (an autumn pre-season job still
   // on the employer's site) is over: not stored, and archived if we hold it
   // (27 Dec 2026: 3 active jobs had ended in Oct/Nov).
-  if (validDate(raw.endDate) && endDate && endDate.getTime() < now.getTime() - 86_400_000) return { ok: false, reason: 'ended' }
+  if (validDate(raw.endDate) && endDate && endDate.getTime() < now.getTime() - 86_400_000) return { ok: false, reason: 'ended', closed: true }
 
   return {
     ok: true,

@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@szn/database'
 import type { ScrapeReport, ScrapeRunResult, ScrapedJob, ScraperPlugin } from './types.js'
 import { getAllScrapers, getScraperById } from './registry.js'
-import { ScraperStore, foldTitle, pageCacheOf, type ExistingJob } from './db.js'
+import { MISSES_TO_ARCHIVE, ScraperStore, foldTitle, pageCacheOf, type ExistingJob } from './db.js'
 import { hasFullDescription, normalizePosting } from './normalize.js'
 import { PoliteHttp } from './lib/http.js'
 import { canonicalUrl } from './lib/text.js'
@@ -86,7 +86,8 @@ function unknownPlugin(id: string): ScraperPlugin {
   }
 }
 
-async function runOne(p: ScraperPlugin, store: ScraperStore | null, http: PoliteHttp, opts: RunOptions): Promise<ScrapeRunResult> {
+/** One source end to end (exported for tests; runScrapers is the entry point). */
+export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http: PoliteHttp, opts: RunOptions): Promise<ScrapeRunResult> {
   const start = Date.now()
   const r = emptyResult(p)
   const log = (m: string) => opts.log?.(`[${p.id}] ${m}`)
@@ -125,6 +126,7 @@ async function runOne(p: ScraperPlugin, store: ScraperStore | null, http: Polite
     })
     r.jobsFound = raws.length
     const seen = new Set<string>()
+    const closed = new Map<string, { reason: string; evidence?: string }>()
     for (const raw of raws) {
       if (raw.unchanged) {
         // The page reader didn't need the page again: the stored job stands.
@@ -142,6 +144,10 @@ async function runOne(p: ScraperPlugin, store: ScraperStore | null, http: Polite
       const n = normalizePosting(p, raw)
       if (!n.ok) {
         r.skipped[n.reason] = (r.skipped[n.reason] ?? 0) + 1
+        // Still on the employer's site but full / closed / over: archive our copy
+        // now, whatever the expiry guards below decide.
+        const held = n.closed ? existing.get(canonicalUrl(raw.url)) : undefined
+        if (held?.status === 'active') closed.set(held.id, { reason: n.reason, evidence: n.evidence })
         continue
       }
       if (seen.has(n.job.externalUrl)) {
@@ -173,6 +179,8 @@ async function runOne(p: ScraperPlugin, store: ScraperStore | null, http: Polite
       r.jobsUpdated -= f.failed.updated ?? 0
       r.jobsReactivated -= f.failed.reactivated ?? 0
       r.errors.push(...f.errors)
+      const closedN = await store.archiveClosed(closed)
+      if (closedN) log(`not open any more (full / closed / season over): archived ${closedN}`)
       const activeHeld = [...existing.values()].filter(e => e.status === 'active').length
       if (partial && listedScopes.length) {
         // Expire only under the prefixes that were listed in full this run.
@@ -195,6 +203,15 @@ async function runOne(p: ScraperPlugin, store: ScraperStore | null, http: Polite
       else if (seen.size === 0) log('skipping expiry: no relevant postings found')
       else if (activeHeld > 10 && seen.size < activeHeld * MIN_RATIO_TO_ARCHIVE) log(`skipping expiry: ${seen.size} found vs ${activeHeld} held`)
       else r.jobsArchived = await store.archiveMissing(existing, seen)
+      // Held jobs this run didn't find and couldn't expire: archived once
+      // missing MISSES_TO_ARCHIVE runs in a row. Not when the source returned
+      // nothing at all with errors (an outage, not a closed job).
+      if (!(seen.size === 0 && r.errors.length > 0)) {
+        const gone = await store.noteMissing(existing, seen)
+        if (gone) log(`missing ${MISSES_TO_ARCHIVE} runs in a row: archived ${gone}`)
+        r.jobsArchived += gone
+      }
+      r.jobsArchived += closedN
     }
     r.status = r.errors.length ? 'partial' : 'success'
   } catch (err) {
