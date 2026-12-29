@@ -33,7 +33,7 @@ import { cleanupDescription, COMPANY_HEADING, fixPayPlaceholder } from './descri
 import { NOTICE_HEADING } from './description-rules.js'
 
 /** Bump when the output changes so the backfill rewrites stored HTML. */
-export const DESCRIPTION_FORMAT_VERSION = 4
+export const DESCRIPTION_FORMAT_VERSION = 5
 /** Stored HTML from this version on is still shown (while the backfill catches up) when built from the same text. */
 export const MIN_STORED_VERSION = 2
 
@@ -389,7 +389,8 @@ export function formatDescription(
   // Sentences/headings glued together when a feed dropped its line breaks:
   // "again.We are" / "creativity.Your Role"; and, in text with almost no line
   // breaks at all, "ResponsibilitiesTake responsibility…servicesProvide".
-  let body = text.replace(/([\p{Ll})]{2}[.!?])(\p{Lu}\p{Ll})/gu, '$1\n$2')
+  // Never inside an email address ("TasBerry.Recruitment@costagroup.com.au").
+  let body = text.replace(/([\p{Ll})]{2}[.!?])(?![\p{L}\p{N}._%+-]*@)(\p{Lu}\p{Ll})/gu, '$1\n$2')
   if (body.length > 800 && (body.match(/\n/g)?.length ?? 0) < body.length / 400) {
     body = body
       .replace(/(\p{Ll}{3}[)’']?)(\p{Lu}\p{Ll})/gu, '$1\n$2')

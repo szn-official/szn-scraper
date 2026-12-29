@@ -144,6 +144,8 @@ export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 's
       resort: resort?.name,
       // No known resort: the town the posting names (lib/town), the board's place for it.
       town: resort ? undefined : townOf(raw, country),
+      // The town the page's own Location field names (pages adapter); wins over the inferred town.
+      place: !resort && raw.place ? clip(raw.place, 80) : undefined,
       country,
       category,
       categoryLabel: categoryLabel(category),

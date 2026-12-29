@@ -98,6 +98,9 @@ export const GENERIC_DROP: RegExp[] = [
   /^#[\p{L}\p{N}_-]+$/u,
   /^(job ?(id|ref(erence)?|no\.?|number|code)|ref(erence)?( no\.?| number| id)?|requisition( id| number)?|req(uisition)? id|job segment|posted on|date posted|published on|reference date|job code function|business unit|job category|frequency)\b\s*[:#]?.{0,80}$/i,
   /^(apply by|closing date)\s*:?\s*no (expiry|closing) date$/i,
+  // An ATS's hidden "applied via Indeed" notice and account menu, read as text (ReadyTech: Seeka, Costa).
+  /^(my account|my applications|my profile)$/i,
+  /^(thank you for your interest in this position\.?|we have received your application from (indeed|seek|linkedin)\b.{0,80}|to finish your application,? we will email you further details\.?)$/i,
   // Application-form furniture: the documents to attach, even run together ("Curriculum VitæLettre de motivation").
   /^(?:(?:curriculum vit(?:æ|ae)|cv|lettre de motivation|cover letter|resume|résumé|lebenslauf|anschreiben|motivationsschreiben)[\s,/+&]*){1,4}$/i,
   /^(éléments nécessaires pour postuler|document\(s\)|documents? (requis|à fournir|required)|required documents)$/i,
@@ -110,6 +113,11 @@ export const GENERIC_DEAD_SENTENCE: RegExp[] = [
   /\b(please )?(visit|see|check out) our [^.]{0,40}\b(website|careers? (page|site)|jobs? (page|site)|faqs?)\b/i,
   /\bfollow @\w+/i,
   /\b(visit|see|go to|check out)\s+(us at\s+)?(https?:\/\/|www\.)\S+/i,
+  // A pointer at a video/link that is gone (Costa: 'Watch "Costa Well Grown" to learn more about who we are and what we do:' / 'Check out "Costa Well Grown" at https://vimeo.com/… to learn more').
+  /^(watch|check out)\b[^.]{0,80}\bto (learn|find out) more\b[^.]{0,60}:$/i,
+  /\b(watch|check out)\b[^.]{0,60}\bat (https?:\/\/|www\.)\S+/i,
+  // "Apply now by submitting your CV and cover letter through our online application process." (Seeka): the page's Apply button does this.
+  /^apply (now|today) (by|via|through)\b[^.]{0,120}\b(application|apply|form)\b[^.]{0,40}[.!]?$/i,
   // A call to action that ends the text ("Can you see yourself here- Apply now!", "Then apply now!").
   /^(?:.{0,40}[-–—!]\s*|then |so )?apply (now|today)\b[^.]{0,60}[.!]*$/i,
   /^.{0,50}\bapply now!*$/i,
@@ -175,10 +183,12 @@ export const SOURCE_RULES: SourceRule[] = [
     cutAt: [/^apply$/i, /^open date\s*:/i],
   },
   {
-    match: /^costagroup\.currentjobs\.co$/,
-    note: 'Costa: the page header (Vacancies / Login / Register / "We have received your application from Indeed") and footer (Share / Job no / Print / Register) are part of the text (Tomato Picking b194d4be).',
+    // ReadyTech (PageUp-style) job pages: costagroup.currentjobs.co, seeka.careercentre.net.nz.
+    match: /^[\w-]+\.(currentjobs\.co|careercentre\.net\.nz)$/,
+    note: 'ReadyTech ATS (Costa, Seeka): the page header ("My Account / Vacancies / Login / Register" and the hidden "We have received your application from Indeed" notice) and footer (Position description / Apply now / Share / Job no / Location / Print) are part of the text (Costa Tomato Picking 194d4be8, Seeka Orchard Manager 9306c8ca).',
     startAfter: [/^to finish your application we will email you further details\.?$/i],
-    cutAt: [/^apply now$/i],
+    cutAt: [/^position description$/i, /^apply now$/i],
+    questionHeadings: true,
   },
   {
     match: /^corporate\.andermatt-swissalps\.ch$/,

@@ -16,6 +16,12 @@ export interface RawPosting {
   /** Free-text location as the source gives it, e.g. "Beaver Creek, CO, US". */
   locationText?: string
   city?: string
+  /**
+   * The town the job page itself names (a "Location:" field), shown as the
+   * job's place when it has no resort (Seeka: "Gisborne"). Set only by
+   * adapters that read such a field (pages: `locationLabel`).
+   */
+  place?: string
   region?: string
   country?: string
   department?: string
@@ -73,6 +79,8 @@ export interface ScrapedJob {
   resort?: string
   /** The town the posting names when no known resort does (lib/town); stored as meta.scraper.place. */
   town?: string
+  /** The town the page's own Location field names (RawPosting.place), no resort; wins over `town` for meta.scraper.place. */
+  place?: string
   country?: string
   category: CategoryKey
   categoryLabel: string

@@ -69,6 +69,15 @@ export function md5(text: string): string {
   return createHash('md5').update(text, 'utf8').digest('hex')
 }
 
+/**
+ * meta.scraper.place for a job at no resort: the page's own Location field
+ * (RawPosting.place, e.g. Seeka "Gisborne") wins over the town lib/town
+ * inferred from the posting; a job at a resort has none.
+ */
+export function placeOf(job: Pick<ScrapedJob, 'resort' | 'place' | 'town'>): string | null {
+  return job.resort ? null : (job.place ?? job.town ?? null)
+}
+
 /** Rows written per INSERT; updates run this many at a time. */
 const CREATE_BATCH = 100
 const UPDATE_CONCURRENCY = 8
@@ -230,8 +239,9 @@ export class ScraperStore {
       source: job.sourceId,
       externalId: job.externalId,
       resort: job.resort ?? null,
-      // The town when no resort names the place (lib/town): the board's place for the job.
-      place: job.resort ? null : (job.town ?? null),
+      // The town when no resort names the place: the page's own Location field
+      // (pages adapter, Seeka: Gisborne) wins over the town lib/town inferred.
+      place: placeOf(job),
       country: job.country ?? null,
       category: job.category,
       // The category the scraper itself stands behind (see categoryIsAuto)
@@ -302,11 +312,11 @@ export class ScraperStore {
       // gap in meta.scraper only, updated_at untouched (no review churn).
       const placeGap = !prevScraper.resort && (
         Boolean(job.resort)
-        || (Boolean(job.town) && prevScraper.place !== job.town)
+        || (Boolean(placeOf(job)) && prevScraper.place !== placeOf(job))
         || (Boolean(job.country) && prevScraper.country !== job.country)
       )
       const fillPlace = () => {
-        if (placeGap) this.pendingPlaces.set(existing.id, { resort: job.resort ?? null, country: job.country ?? null, place: job.resort ? null : (job.town ?? null) })
+        if (placeGap) this.pendingPlaces.set(existing.id, { resort: job.resort ?? null, country: job.country ?? null, place: placeOf(job) })
       }
       if (result === 'updated' && (ws || photo) && Object.keys(data).every(k => k in derived)) {
         // Only the classification moved: write it without touching updated_at.

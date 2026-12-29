@@ -383,13 +383,36 @@ export function cleanupDescription(
       applied.add('unwrap')
       continue
     }
-    // Short function-word lines ("Be" / "At" / "Join") on their own.
-    if (pt && t && /^(be|at|join|the|our|we|for|in)$/i.test(pt) && /^[\p{L}]/u.test(t) && !BULLET_PREFIX.test(line)) {
+    // Short function-word lines ("Be" / "At" / "Join") on their own, and short
+    // fragments a Word paste broke mid-phrase ("We’re\nlooking for…", "Costa is\nAustralia's…",
+    // "How to\nApply", "Why\nJoin Costa?" on Costa's ReadyTech pages).
+    if (pt && t && !BULLET_PREFIX.test(line) && !LONE_BULLET.test(prev) && (
+      (/^(be|at|join|the|our|we|for|in)$/i.test(pt) && /^[\p{L}]/u.test(t)) ||
+      (pt.length < 12 && !TERMINAL.test(pt) && !/[:：]$/.test(pt) && (/^\p{Ll}/u.test(t) || (/(^|\s)(is|to|why|your|we['’]re)$/i.test(pt) && /^\p{L}/u.test(t))))
+    )) {
       out[out.length - 1] = `${pt} ${t}`
       applied.add('unwrap')
       continue
     }
     out.push(line)
+  }
+
+  // A dead pointer that was itself hard-wrapped ('Watch "Costa Well Grown" to\nlearn more …:') reads whole only now.
+  for (let i = 0; i < out.length; i++) {
+    const b = bare(out[i])
+    if (!b || !DEAD_SENTENCE_HINT.test(b)) continue
+    const sentences = b.split(/(?<=[.!?])\s+(?=[\p{Lu}"“(])/u)
+    const kept = sentences.filter(s => !anyMatch(GENERIC_DEAD_SENTENCE, s))
+    if (kept.length !== sentences.length) {
+      out[i] = kept.length ? `${out[i].match(BULLET_PREFIX)?.[0] ?? ''}${kept.join(' ')}` : ''
+      // Its heading lines just above ("Learn More" / "About Costa") have nothing left under them.
+      for (let j = i - 1, n = 0; !kept.length && j >= 0 && n < 2; j--, n++) {
+        const h = out[j].trim()
+        if (!h || BULLET_PREFIX.test(out[j]) || TERMINAL.test(h) || words(h) > 4) break
+        out[j] = ''
+      }
+      applied.add('dead-link')
+    }
   }
 
   // Tidy blank runs.

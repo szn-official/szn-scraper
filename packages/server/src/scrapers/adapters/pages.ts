@@ -105,6 +105,12 @@ export interface PagesConfig {
    */
   locationFromLink?: boolean
   /**
+   * Read the place from the job page's own "Location:" field (ReadyTech
+   * pages: "Location:" / "Gisborne" in the job's footer). The last one on the
+   * page wins: the body can also say "Location: Gisborne | Seeka Limited".
+   */
+  locationLabel?: boolean
+  /**
    * Regex (case-insensitive) a job page's HTML must match: a group board
    * shared by several brands (Travelopia: each job page's header links to its
    * own brand, "brand/Yachts" for Sunsail, The Moorings and Leopard).
@@ -407,6 +413,17 @@ function firstIndexOfUrl(html: string, url: string): number {
   return hits.length ? Math.min(...hits) : -1
 }
 
+/** The value of the last "Location:" field on a job page (label and value on one line or two). */
+export function labelledLocation(html: string): string | undefined {
+  const text = htmlToText(html)
+  let found: string | undefined
+  for (const m of text.matchAll(/^[ \t]*Location:[ \t]*(?:\n[ \t]*)?([^\n]{2,80})$/gim)) {
+    const v = m[1].split('|')[0].replace(/\s+/g, ' ').trim()
+    if (v && !/:$/.test(v)) found = v
+  }
+  return found
+}
+
 export async function fetchPages(cfg: PagesConfig, company: string, ctx: AdapterContext): Promise<RawPosting[]> {
   const pattern = cfg.auto && !cfg.linkPattern ? autoLinkPattern(cfg.listUrls[0]) : new RegExp(cfg.linkPattern, 'i')
   const exclude = cfg.excludePattern ? new RegExp(cfg.excludePattern, 'i') : undefined
@@ -494,6 +511,13 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
       raw.url = url // the page we read is the canonical job URL
       if (cfg.includeText && !new RegExp(cfg.includeText, 'i').test(page.text)) continue
       if (!raw.locationText && cfg.locationFromLink && text) raw.locationText = text
+      if (cfg.locationLabel) {
+        const place = labelledLocation(page.text)
+        if (place) {
+          raw.place = place
+          raw.locationText ??= place
+        }
+      }
       if (!raw.locationText && cfg.locationText) raw.locationText = cfg.locationText
       const hash = postingHash(raw)
       raw.pageCache = { etag: page.etag, lastModified: page.lastModified, hash, at, v: PAGE_READER_VERSION }

@@ -570,14 +570,14 @@ const OWN_SOURCES: SourceConfig[] = [
     id: 'costa-group', displayName: 'Costa Group', kind: 'pages', scope: 'seasonal-mixed',
     company: 'Costa Group', website: 'https://costagroup.com.au', careersUrl: 'https://costagroup.currentjobs.co/Job',
     listUrls: ['https://costagroup.currentjobs.co/Job/Rss'],
-    linkPattern: 'costagroup\\.currentjobs\\.co/Job/[^/]+/[^/]+/\\d+$', titleFrom: 'page', maxJobs: 30,
+    linkPattern: 'costagroup\\.currentjobs\\.co/Job/[^/]+/[^/]+/\\d+$', titleFrom: 'page', locationLabel: true, maxJobs: 30,
     world: 'land', season: 'winter_south', months: [12, 4], defaultCountry: 'Australia',
   },
   {
     id: 'seeka', displayName: 'Seeka (kiwifruit)', kind: 'pages', scope: 'seasonal-mixed',
     company: 'Seeka', website: 'https://www.seeka.co.nz', careersUrl: 'https://seeka.careercentre.net.nz/Job',
     listUrls: ['https://seeka.careercentre.net.nz/Job/Rss'],
-    linkPattern: 'seeka\\.careercentre\\.net\\.nz/Job/[^/]+/[^/]+/\\d+$', titleFrom: 'page', maxJobs: 30,
+    linkPattern: 'seeka\\.careercentre\\.net\\.nz/Job/[^/]+/[^/]+/\\d+$', titleFrom: 'page', locationLabel: true, maxJobs: 30,
     world: 'land', season: 'winter_south', months: [3, 6], defaultCountry: 'New Zealand',
   },
   // On the road (reps, hostels)
