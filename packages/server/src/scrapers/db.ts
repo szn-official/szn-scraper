@@ -518,6 +518,16 @@ export class ScraperStore {
       WHERE id = ANY(${ids}) AND status = 'active'`
   }
 
+  /** Title + description of stored jobs (current-season check for pages the reader didn't re-read). */
+  async jobTexts(ids: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>()
+    if (!ids.length) return out
+    const rows = await this.db.$queryRaw<{ id: string; title: string | null; description: string | null }[]>`
+      SELECT id, title, description FROM sznapp.job_post WHERE id = ANY(${ids})`
+    for (const r of rows) out.set(r.id, `${r.title ?? ''}\n${r.description ?? ''}`)
+    return out
+  }
+
   /**
    * Archive held jobs the source still shows but says are not open (fully
    * recruited, applications closed, season over). scraper_archived lets a

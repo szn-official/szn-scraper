@@ -6,6 +6,7 @@ import { hasFullDescription, normalizePosting } from './normalize.js'
 import { PoliteHttp } from './lib/http.js'
 import { canonicalUrl } from './lib/text.js'
 import { isSeasonJob } from './lib/classify.js'
+import { ageExemptSource, namesCurrentSeason, staleJob, strictAgeSource, type StaleVerdict } from './lib/stale.js'
 
 export { listScraperInfo, getAllScrapers } from './registry.js'
 export type { ScrapeReport, ScrapeRunResult, ScraperInfo, ScrapedJob } from './types.js'
@@ -127,6 +128,7 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
     r.jobsFound = raws.length
     const seen = new Set<string>()
     const closed = new Map<string, { reason: string; evidence?: string }>()
+    const staleUnchanged = new Map<string, StaleVerdict>()
     for (const raw of raws) {
       if (raw.unchanged) {
         // The page reader didn't need the page again: the stored job stands.
@@ -139,6 +141,14 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
         if (raw.pageCache) r.pagesUnchanged = (r.pagesUnchanged ?? 0) + 1
         else r.pagesSkipped = (r.pagesSkipped ?? 0) + 1
         if (store && raw.pageCache) store.touchPageCache(row.id, raw.pageCache)
+        // Same page as last time: its ad may still have grown too old.
+        if (row.status === 'active' && row.source_posted_at && !ageExemptSource(p.id)) {
+          const stale = staleJob({
+            postedAt: new Date(row.source_posted_at), held: true, strict: strictAgeSource(p.id),
+            openUntil: row.application_deadline ? new Date(row.application_deadline) : null,
+          })
+          if (stale) staleUnchanged.set(row.id, stale)
+        }
         continue
       }
       const n = normalizePosting(p, raw)
@@ -152,6 +162,26 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
       }
       if (seen.has(n.job.externalUrl)) {
         r.skipped.duplicate = (r.skipped.duplicate ?? 0) + 1
+        continue
+      }
+      // Last season's advert still up on the source (boards keep ads for a
+      // year+): not taken in once ~4 months old; a held copy is archived at
+      // ~9 months (~4 on multi-employer boards). lib/stale.ts.
+      const heldRow = existing.get(n.job.externalUrl)
+      const stale = ageExemptSource(p.id) ? null : staleJob({
+        postedAt: n.job.sourcePostedAt ?? (heldRow?.source_posted_at ? new Date(heldRow.source_posted_at) : null),
+        held: heldRow?.status === 'active',
+        strict: strictAgeSource(p.id),
+        text: `${n.job.title}\n${n.job.description}`,
+        openUntil: n.job.applicationDeadline ?? null,
+      })
+      if (stale) {
+        r.skipped[stale.reason] = (r.skipped[stale.reason] ?? 0) + 1
+        if (heldRow?.status === 'active') {
+          // Found on the source (counts for the expiry ratio), archived as too old.
+          seen.add(n.job.externalUrl)
+          closed.set(heldRow.id, { reason: stale.reason, evidence: `ad posted ${stale.ageDays} days ago (limit ${stale.limitDays})` })
+        }
         continue
       }
       // Not added to `seen`: a scraped copy we already hold expires below.
@@ -179,8 +209,17 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
       r.jobsUpdated -= f.failed.updated ?? 0
       r.jobsReactivated -= f.failed.reactivated ?? 0
       r.errors.push(...f.errors)
+      if (staleUnchanged.size) {
+        // Unread pages: check the stored ad text for a current-season mention first.
+        const texts = await store.jobTexts([...staleUnchanged.keys()])
+        for (const [id, v] of staleUnchanged) {
+          if (namesCurrentSeason(texts.get(id) ?? '')) continue
+          r.skipped[v.reason] = (r.skipped[v.reason] ?? 0) + 1
+          closed.set(id, { reason: v.reason, evidence: `ad posted ${v.ageDays} days ago (limit ${v.limitDays})` })
+        }
+      }
       const closedN = await store.archiveClosed(closed)
-      if (closedN) log(`not open any more (full / closed / season over): archived ${closedN}`)
+      if (closedN) log(`not open any more (full / closed / season over / ad too old): archived ${closedN}`)
       const activeHeld = [...existing.values()].filter(e => e.status === 'active').length
       if (partial && listedScopes.length) {
         // Expire only under the prefixes that were listed in full this run.
