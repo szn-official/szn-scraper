@@ -5,6 +5,7 @@
  * stored row and a freshly scraped one always read the same.
  */
 import { fold } from './geo.js'
+import { categorise } from './classify.js'
 
 // ── Titles ───────────────────────────────────────────────────────────────
 
@@ -97,9 +98,52 @@ export function cleanJobTitle(raw: string): string {
   }
   t = out.join('').replace(/\s{2,}/g, ' ').replace(/^[\s\-–—|,:]+|[\s\-–—|,:.]+$/g, '').trim()
   t = unshout(t)
+  // A careers-page heading used as the title: "Chalet Host Jobs", "Being a Ski
+  // Season Resort Manager" -> the role. Only when what is left names a role
+  // ("Temporary / Peak Week Roles" stays as it is).
+  const h = stripHeadingWords(t)
+  if (h.heading && h.title.length >= 2 && categorise(h.title) !== 'other') t = h.title
   // "H/F réceptionniste" -> "Réceptionniste"
   t = t.replace(/^\p{Ll}/u, c => c.toLocaleUpperCase('fr'))
   return t.length >= 2 ? t : original
+}
+
+// ── Page headings used as titles ─────────────────────────────────────────
+// Employer pages head a role with "Chalet Host Jobs", "Childcare Roles",
+// "Being a Ski Season Resort Manager", "Ski Season Jobs in our Logistics
+// Teams" (Skiworld, Ski Famille, VIP SKI, Dec 2026). The role is the rest.
+
+const HEADING_LEAD = /^(?:being|becoming|become|life as|working as|work as|a (?:day|week) in the life of|a typical (?:day|week) as)\s+(?:an?\s+)?(?=\S)/i
+const HEADING_WORD = String.raw`(?:jobs?|roles|positions|vacancies|opportunities|careers)`
+// "Chalet Host Jobs", "Chalet Host jobs for a ski season"; never "Chef Jobs in Whistler" (keeps the place)
+const HEADING_TAIL = new RegExp(String.raw`\s+${HEADING_WORD}(?:\s+for\s+(?:a|the|this|next|your)?\s*(?:ski\s+|winter\s+|summer\s+)?season\b.*)?$`, 'i')
+const SEASON_WORDS = String.raw`(?:(?:ski|snow|winter|summer)\s+season|seasonal|winter|summer)`
+// "Ski Season Jobs in our Logistics Teams" -> "Logistics" (only when nothing but season words come first)
+const HEADING_JOBS_IN = new RegExp(String.raw`^(?:${SEASON_WORDS}\s+)?jobs?\s+in\s+(?:our\s+|the\s+)?(.+?)(?:\s+(?:roles|teams?|positions|departments?))?$`, 'i')
+const SEASON_LEAD = new RegExp(String.raw`^${SEASON_WORDS}\s+(?=\S)`, 'i')
+
+/**
+ * A title with careers-page heading words taken off ("Chalet Host Jobs" ->
+ * "Chalet Host", "Being a Ski Season Resort Manager" -> "Resort Manager").
+ * `heading` says whether any were found; `title` may name no role at all
+ * ("Winter Seasonal Jobs" -> "Winter Seasonal"), which callers check.
+ */
+export function stripHeadingWords(title: string): { title: string; heading: boolean } {
+  let t = title.replace(/\s+/g, ' ').trim()
+  let heading = false
+  const jobsIn = HEADING_JOBS_IN.exec(t)
+  if (jobsIn) {
+    t = jobsIn[1]
+    heading = true
+  } else {
+    const lead = t.replace(HEADING_LEAD, '')
+    if (lead !== t) { t = lead; heading = true }
+    const tail = t.replace(HEADING_TAIL, '')
+    if (tail !== t && tail.trim()) { t = tail; heading = true }
+  }
+  if (heading) t = t.replace(SEASON_LEAD, '')
+  t = t.replace(/[\s\-–—|,:/]+$/, '').trim()
+  return { title: t, heading }
 }
 
 function normaliseSep(sep: string): string {

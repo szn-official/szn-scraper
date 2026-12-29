@@ -17,6 +17,7 @@ import type { AdapterContext, PageCache, RawPosting } from '../types.js'
 import { decodeEntities, htmlToText } from '../lib/text.js'
 import { parsePostedDate, postedFromHtml } from '../lib/posted.js'
 import { categorise } from '../lib/classify.js'
+import { stripHeadingWords } from '../lib/clean.js'
 
 /**
  * A job page we read within this many days, whose job we hold in full, is not
@@ -277,7 +278,11 @@ export function jobFromHtml(html: string, pageUrl: string, company: string, fall
   const generic = /^(apply|apply now|read more|find out more|more info|more|details|job details|view details|see details|view|view job|see more|learn more|en savoir plus|postuler|mehr|mehr erfahren|weiter|details anzeigen|jetzt bewerben|candidater)\b/i
   // A generic page heading ("Job Details" on Mark Warner) is not a title either.
   const candidates = [anchor, clean(h1), clean(og), clean(titleTag)]
-  const pick = candidates.findIndex(t => t && !generic.test(t))
+  // A heading that only names a department ("Childcare Roles" on Ski Famille)
+  // gives way to the page's own title ("Life as a Ski Nanny") when it has one.
+  const usable = (t: string) => !!t && !generic.test(t)
+  let pick = candidates.findIndex(t => usable(t) && !isDepartmentHeading(t))
+  if (pick < 0) pick = candidates.findIndex(usable)
   let title = pick >= 0 ? candidates[pick] : ''
   // Drop a trailing site name ("Chef | Ski Co" -> "Chef"; "Ski Co Careers - Chef"
   // -> "Chef"). The page's own h1 keeps its dashes ("Kids Beach Instructors -
@@ -348,6 +353,41 @@ export const FILLED_POSTING = /\b(?:offre pourvue|poste pourvu|position filled|v
 export const SEASON_MARKER = /\b(?:20)?26\s*[/\-–]\s*(?:20)?27\b|\b(?:winter|hiver|wintersaison|saison|season|inverno|invierno)\s*(?:20)?26\b|\b2027\b|\bsommer(?:saison)?\s*2027\b/i
 const FILLED = /\b(?:filled|fully recruited|recruited|pourvu|complet|besetzt|vergeben|closed|no longer available)\b|<(?:del|s|strike)\b|line-through/i
 
+/** "Childcare Roles", "Kitchen Jobs": heading words around one department word, no role. */
+export function isDepartmentHeading(title: string): boolean {
+  const h = stripHeadingWords(title)
+  return h.heading && !/\s/.test(h.title)
+}
+
+/** Site guides and other non-role headings that read like a role ("Insiders Ski Guide", "Beginners Guide to Les Gets"). */
+const NOT_ROLE_HEADING = /\binsiders?\b|\bguide\s+to\b|\bbeginners?\s+guide\b|\bski\s+guide\s+to\b/i
+
+const OVERVIEW_PHRASE = /\b(?:available roles|roles available|multiple roles|management roles|(?:the )?roles we offer|our roles include|positions available|vacancies available)\b/i
+
+/**
+ * A page that introduces several roles, not one vacancy: its heading is a
+ * careers heading ("Ski Season Chef Jobs", "Winter Seasonal Jobs", "Jobs in
+ * our Logistics Teams") and either names no role, or the page lists roles
+ * ("Management roles:", "Role locations:" under each of several roles).
+ * A heading that names one role ("Chalet Host Jobs") with a page about that
+ * role stays a job.
+ */
+export function isRoleOverview(title: string, text: string): boolean {
+  const h = stripHeadingWords(title)
+  if (!h.heading) return false
+  if (!h.title || categorise(h.title) === 'other') return true
+  if (/\bjobs?\s+in\s+/i.test(title)) return true
+  if (OVERVIEW_PHRASE.test(text)) return true
+  return (text.match(/\brole locations?\s*:/gi) ?? []).length >= 2
+}
+
+/** Why a read page is not one open vacancy (several roles, or the employer says filled), else null. */
+export function notOneVacancy(title: string, text: string): 'overview' | 'filled' | null {
+  if (isRoleOverview(title, text)) return 'overview'
+  if (FILLED_POSTING.test(text.slice(0, 1500))) return 'filled'
+  return null
+}
+
 function slugOf(t: string): string {
   return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80)
 }
@@ -368,7 +408,7 @@ export function extractSections(html: string, pageUrl: string, company: string):
     if (h.level < 2) return
     const title = htmlToText(h.inner).replace(/\s+/g, ' ').trim()
     if (title.length < 3 || title.length > 70 || FILLED.test(h.inner) || FILLED.test(title)) return
-    if (categorise(title) === 'other' || SECTION_TITLE.test(title)) return
+    if (categorise(title) === 'other' || SECTION_TITLE.test(title) || NOT_ROLE_HEADING.test(title)) return
     const next = heads.slice(i + 1).find(x => x.level <= h.level) ?? heads[i + 1]
     const chunk = body.slice(h.end, next ? next.index : h.end + 6000)
     if (FILLED.test(htmlToText(chunk).slice(0, 160))) return
@@ -476,6 +516,7 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
   for (const [url, text] of links) {
     if (n++ >= max) { ctx.log(`partial: more than ${max} job links; read the first ${max}`); break }
     if (cfg.detail === 'none') {
+      if (notOneVacancy(text, contextText.get(url) ?? '')) continue
       if (text.length >= (cfg.minTitle ?? 4)) out.push({ externalId: url, title: text, url, companyName: company, locationText: cfg.locationText, descriptionHtml: contextText.get(url) })
       continue
     }
@@ -505,6 +546,9 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
         raw.title = raw.title.replace(/\s+[|–—]\s+.*$/, '').trim() || raw.title
         if (FILLED_POSTING.test(raw.title) || FILLED_POSTING.test(htmlToText(raw.descriptionHtml).slice(0, 1500)) || SECTION_TITLE.test(raw.title)) continue
       }
+      // A page that introduces several roles, or says the role is filled, is not
+      // one open vacancy (VIP SKI role-family pages, Setsu's careers page, Dec 2026).
+      if (!ld.length && notOneVacancy(raw.title, htmlToText(raw.descriptionHtml ?? ''))) continue
       raw.postedAt ??= postedFromHtml(page.text, new Date())
       raw.postedChecked = true
       if (ld.length && isFlattenedDescription(raw.descriptionHtml)) raw.descriptionHtml = pageDescriptionHtml(page.text) ?? raw.descriptionHtml
