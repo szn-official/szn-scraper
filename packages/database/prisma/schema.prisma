@@ -338,6 +338,8 @@ model job_post {
   description_clean          Json?
   /// Stored scene + default photo (00040, lib/job-scene.ts): { v, scene, family, slug, by }.
   photo                      Json?
+  /// Language the ad is written in (00043, lib/language.ts): 'en', 'fr', 'de', ... NULL = not worked out yet (read as English).
+  language                   String?
   /// What kind of season (00033): snow | mountain_summer | sea | land | on_the_road. NULL = snow.
   world                      String?              @db.VarChar(20)
   /// When it runs (00033): winter_north | summer_north | winter_south | year_round. NULL = the winter of its hemisphere.

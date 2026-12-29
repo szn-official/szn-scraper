@@ -7,6 +7,7 @@ import { fold } from './lib/geo.js'
 import { extractPerks } from './lib/perks.js'
 import { buildStoredDescription } from '../lib/description-format.js'
 import { buildPhotoPick, storedPhotoPick } from '../lib/job-photos.js'
+import { detectLanguage } from '../lib/language.js'
 import { isSeasonKind, isWorld } from '../lib/worlds.js'
 import { cleanCompanyName, inferIndustry, isJobBoardWebsite } from './lib/company-clean.js'
 import { postedAtChange } from './lib/posted.js'
@@ -48,6 +49,8 @@ export interface ExistingJob {
   /** The employer's own posted date (00039); created_at stays the day we first saw the job. */
   source_posted_at: Date | null
   photo: Prisma.JsonValue
+  /** Language the ad is written in (00043); NULL until worked out. */
+  language: string | null
   application_deadline: Date | null
 }
 
@@ -139,7 +142,7 @@ export class ScraperStore {
     const rows = await this.db.$queryRaw<ExistingJob[]>`
       SELECT id, external_url, title, title_raw, length(description)::int AS desc_len, md5(description) AS desc_md5,
              status, hidden, meta, application_url, category_id, location_id, start_date, end_date, type, image_url,
-             world, season, season_start, season_end, source_posted_at, photo, application_deadline
+             world, season, season_start, season_end, source_posted_at, photo, language, application_deadline
       FROM sznapp.job_post
       WHERE source = 'external' AND source_site = ${sourceSite}
       ORDER BY created_at ASC`
@@ -291,13 +294,19 @@ export class ScraperStore {
       // The photo's scene follows the title, text, place and world (derived, 00040).
       const photo = this.photoChange(job, existing)
       if (photo) Object.assign(data, photo)
-      const derived = { ...ws, ...photo }
+      // The ad's language (derived, 00043): worked out once for a row that has
+      // none; re-read below whenever the description is replaced.
+      const lang = existing.language ? null : { language: jobLanguage(job.title, job.description, buildStoredDescription(job.description, job.title, job.sourceSite)) }
+      if (lang) Object.assign(data, lang)
+      const derived = { ...ws, ...photo, ...lang }
       // Perks follow the text: re-read them whenever the description is replaced.
       // Rows whose text didn't change are covered by backfillPerks().
       if (data.description !== undefined) {
         data.perks = { ...extractPerks({ title: job.title, description: job.description }), at: new Date().toISOString() } as Prisma.InputJsonValue
         // Structured HTML for the job page, built here rather than on a page request.
-        data.description_clean = buildStoredDescription(job.description, job.title, job.sourceSite) as unknown as Prisma.InputJsonValue
+        const clean = buildStoredDescription(job.description, job.title, job.sourceSite)
+        data.description_clean = clean as unknown as Prisma.InputJsonValue
+        data.language = jobLanguage(job.title, job.description, clean)
       }
 
       let result: 'updated' | 'unchanged' | 'reactivated' = Object.keys(data).length ? 'updated' : 'unchanged'
@@ -318,7 +327,7 @@ export class ScraperStore {
       const fillPlace = () => {
         if (placeGap) this.pendingPlaces.set(existing.id, { resort: job.resort ?? null, country: job.country ?? null, place: placeOf(job) })
       }
-      if (result === 'updated' && (ws || photo) && Object.keys(data).every(k => k in derived)) {
+      if (result === 'updated' && (ws || photo || lang) && Object.keys(data).every(k => k in derived)) {
         // Only the classification moved: write it without touching updated_at.
         const id = existing.id
         this.pendingUpdates.push({ title: job.title, kind: 'unchanged', run: () => this.db.job_post.update({ where: { id }, data: derived as Prisma.job_postUpdateInput, select: { id: true } }) })
@@ -343,6 +352,7 @@ export class ScraperStore {
     // An employer account's own profile (companyProfileId sources): attach, never create or edit.
     const companyId = job.companyId ?? await this.ensureCompany(job.companyName, job.companyWebsite, { world: job.world, resort: job.resort, country: job.country })
     const id = randomUUID() // known up front: the default photo is varied by job id
+    const clean = buildStoredDescription(job.description, job.title, job.sourceSite)
     this.pendingCreates.push({
       title: job.title,
       data: {
@@ -371,7 +381,8 @@ export class ScraperStore {
         season_end: job.seasonEnd ?? null,
         source_posted_at: job.sourcePostedAt ?? null,
         perks: { ...extractPerks({ title: job.title, description: job.description }), at: new Date().toISOString() } as Prisma.InputJsonValue,
-        description_clean: buildStoredDescription(job.description, job.title, job.sourceSite) as unknown as Prisma.InputJsonValue,
+        description_clean: clean as unknown as Prisma.InputJsonValue,
+        language: jobLanguage(job.title, job.description, clean),
         photo: buildPhotoPick(photoInput(id, job)) as unknown as Prisma.InputJsonValue,
         meta: { filled: false, urgent: false, featured: false, scraped: true, scraper: scraperMeta, ...(job.pageCache ? { page_cache: job.pageCache } : {}), ...(job.postedChecked && !job.sourcePostedAt ? { posted_checked: new Date().toISOString() } : {}) } as unknown as Prisma.InputJsonValue,
       },
@@ -571,6 +582,14 @@ export const MISSES_TO_ARCHIVE = 2
 
 function metaOf(row: Pick<ExistingJob, 'meta'>): Record<string, unknown> {
   return row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta) ? row.meta as Record<string, unknown> : {}
+}
+
+/**
+ * The language a scraped ad is written in (lib/language.ts): read from the
+ * cleaned HTML the job page shows when there is one, else the raw text.
+ */
+export function jobLanguage(title: string, description: string, clean?: { html?: string } | null): string {
+  return detectLanguage(title, clean?.html || description)
 }
 
 /** What the photo scene reads from a scraped job (world/season as the classifier just set them). */
