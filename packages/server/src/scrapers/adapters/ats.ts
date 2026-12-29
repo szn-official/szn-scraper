@@ -418,3 +418,109 @@ export async function fetchCvManager(companyId: string, company: string, ctx: Ad
   })
   return parseCvManager(Array.isArray(list) ? list : [], company, opts)
 }
+
+// ── Les Belleville "Espace saisonniers" board (emploi.lesbelleville.fr) ──
+// The valley's tourist-office board for Les Menuires, Val Thorens and Saint-
+// Martin-de-Belleville. The listing is one server-rendered table (each card a
+// data-annonceid); a card's full ad comes from the POST show_annonce.php the
+// page's own "Voir l'annonce" button makes. Each ad names its employer
+// (emploi_lieu), station, season, contract, dates and housing.
+
+export interface BellevilleAd {
+  emploi_titre?: string | null
+  emploi_lieu?: string | null
+  emploi_station?: string | null
+  emploi_saison?: string | null
+  emploi_contrat?: string | null
+  emploi_logement?: string | null
+  emploi_date_publi?: string | null
+  emploi_date_debut?: string | null
+  emploi_date_fin?: string | null
+  emploi_heures_hebdo?: string | null
+  emploi_anglais?: string | null
+  emploi_autre_langue?: string | null
+  emploi_ski?: string | null
+  emploi_comment?: string | null
+  emploi_remuneration?: string | null
+  emploi_valid?: string | null
+  emploi_disabled?: string | null
+  categ_nom?: string | null
+}
+
+export const BELLEVILLE_LIST = 'https://emploi.lesbelleville.fr/travailleurs-saisonniers/offres-d-emploi.html'
+
+/** Ad ids on the listing page, in page order. */
+export function bellevilleIds(html: string): string[] {
+  return [...new Set([...html.matchAll(/data-annonceid="(\d+)"/g)].map(m => m[1]))]
+}
+
+const ymd = (v?: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !v.startsWith('0000') ? new Date(`${v}T00:00:00Z`) : undefined)
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** "réceptionniste " / "EMPLOIS HOTEL DES BRUYERES" -> trimmed; all-caps titles are sentence-cased. */
+export function bellevilleTitle(t: string): string {
+  const s = t.replace(/\s+/g, ' ').trim()
+  const letters = s.replace(/[^A-Za-zÀ-ÿ]/g, '')
+  const caps = letters.length > 3 && letters === letters.toUpperCase()
+  const out = caps ? s.toLowerCase().replace(/\b(h\.?\s?f|f\.?\s?h)\b/g, m => m.toUpperCase()) : s
+  return out.charAt(0).toUpperCase() + out.slice(1)
+}
+
+/** One ad -> posting, or undefined when it is disabled, permanent or already over. */
+export function parseBellevilleAd(id: string, ad: BellevilleAd, now = new Date()): RawPosting | undefined {
+  if (!ad || ad.emploi_valid === '0' || ad.emploi_disabled === '1') return undefined
+  const title = bellevilleTitle(ad.emploi_titre ?? '')
+  if (!title) return undefined
+  const contract = (ad.emploi_contrat ?? '').trim()
+  // Year-round CDI jobs in the valley are not season work
+  if (/^cdi$/i.test(contract)) return undefined
+  const end = ymd(ad.emploi_date_fin)
+  if (end && end.getTime() < now.getTime() - 86_400_000) return undefined
+  const station = (ad.emploi_station ?? '').trim()
+  const facts: Array<[string, string | undefined]> = [
+    ['Season', ad.emploi_saison ?? undefined],
+    ['Contract', contract || undefined],
+    ['Dates', ad.emploi_date_debut && ad.emploi_date_fin ? `${ad.emploi_date_debut} to ${ad.emploi_date_fin}` : undefined],
+    ['Hours per week', ad.emploi_heures_hebdo || undefined],
+    ['Staff housing', ad.emploi_logement === '1' ? 'Yes' : ad.emploi_logement === '0' ? 'No' : undefined],
+    ['English', ad.emploi_anglais || undefined],
+    ['Other languages', ad.emploi_autre_langue || undefined],
+    ['Skiing', ad.emploi_ski || undefined],
+    ['Pay', ad.emploi_remuneration || undefined],
+  ]
+  const list = facts.filter(([, v]) => v && v.trim()).map(([k, v]) => `<li><strong>${k}:</strong> ${escapeHtml(v!.trim())}</li>`).join('')
+  return {
+    externalId: `belleville-${id}`,
+    title,
+    url: `${BELLEVILLE_LIST}?annonce=${id}`,
+    applyUrl: BELLEVILLE_LIST,
+    descriptionHtml: `${ad.emploi_comment ?? ''}\n<ul>${list}</ul>`,
+    locationText: [station, 'France'].filter(Boolean).join(', '),
+    city: station || undefined,
+    country: 'FR',
+    department: ad.categ_nom ?? undefined,
+    employmentType: [ad.emploi_saison ? `Seasonal (${ad.emploi_saison})` : undefined, contract || undefined].filter(Boolean).join(', ') || undefined,
+    companyName: (ad.emploi_lieu ?? '').replace(/\s+/g, ' ').trim() || undefined,
+    postedAt: ymd(ad.emploi_date_publi),
+    postedChecked: true,
+    startDate: ymd(ad.emploi_date_debut),
+    endDate: end,
+  }
+}
+
+export async function fetchBelleville(company: string, ctx: AdapterContext): Promise<RawPosting[]> {
+  const html = await ctx.http.text(BELLEVILLE_LIST)
+  const ids = bellevilleIds(html)
+  const out: RawPosting[] = []
+  for (const id of ids.slice(0, 250)) {
+    try {
+      const ad = await ctx.http.json<BellevilleAd>('https://emploi.lesbelleville.fr/show_annonce.php', {
+        method: 'POST', body: `id=${id}`, headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      })
+      const p = parseBellevilleAd(id, ad)
+      if (p) out.push({ ...p, companyName: p.companyName ?? company })
+    } catch (err) {
+      ctx.log(`partial: belleville ad ${id}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  return out
+}

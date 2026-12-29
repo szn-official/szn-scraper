@@ -60,6 +60,10 @@ export type SourceConfig =
   | (Base & { kind: 'pages'; careersUrl: string } & PagesConfig)
   | (Base & { kind: 'greenhouse'; boards: string[] })
   | (Base & { kind: 'cvmanager'; companyId: string; careersUrl: string; seasonalOnly?: boolean })
+  | (Base & { kind: 'belleville' })
+
+/** Club Med ads placed in its mountain resorts (page HTML; the site footer also says "French Alps", so the ad's own field is matched). */
+const CLUB_MED_ALPS = 'Job location:\\s*(</b>)?\\s*(Resorts? in the )?(French|Swiss|Italian) Alps|Job location:\\s*(</b>)?\\s*Club Med (Serre|Les Arcs|Arcs|La Plagne|Tignes|Val Thorens|Alpe|Les Deux Alpes|Les 2 Alpes|Peisey|Valmorel|La Rosi|Grand Massif|Samo|Saint-Moritz|St\\.? Moritz|Pragelato|Sestriere)'
 
 const ALTERRA_SITES: Array<[site: string, company: string]> = [
   ['MammothMountain', 'Mammoth Mountain'],
@@ -772,6 +776,34 @@ export const EU_ATS_SOURCES: SourceConfig[] = [
     company: 'MMV', website: 'https://www.mmv.fr', careersUrl: 'https://recrutement.mmv.fr/fr/annonces',
     listUrls: ['https://recrutement.mmv.fr/fr/sitemap.xml'],
     linkPattern: '^https://recrutement\\.mmv\\.fr/fr/annonce/\\d+-[a-z0-9-]+$', maxJobs: 30, defaultCountry: 'France',
+  },
+  {
+    // Les Belleville tourist office's seasonal job board (Les Menuires, Val Thorens,
+    // Saint-Martin): each ad names its employer (hotel, restaurant, shop, ski school).
+    // CDI and finished ads drop in the adapter.
+    id: 'board-les-belleville', displayName: 'Les Belleville jobs board', kind: 'belleville', scope: 'ski-employer',
+    company: 'Les Belleville', defaultCountry: 'France', detailBudget: 250,
+  },
+  {
+    // Club Med (Radancy careers site over Workday): only ads placed in its Alpine resorts
+    // ("Job location: French Alps" or a named mountain resort); the JSON-LD address is
+    // the Lyon head office, so the place comes from the ad's own "Job location" field.
+    id: 'club-med', displayName: 'Club Med', kind: 'pages', scope: 'ski-employer',
+    company: 'Club Med', website: 'https://www.clubmed.co.uk', careersUrl: 'https://www.clubmedjobs.com/en/seasonal-mountain-jobs',
+    listUrls: ['https://www.clubmedjobs.com/en/sitemap.xml'],
+    linkPattern: '^https://www\\.clubmedjobs\\.com/en/job/(france|switzerland|italy)/[a-z0-9-]+/\\d+/\\d+$',
+    includeText: CLUB_MED_ALPS, locationLabel: true, maxJobs: 80, defaultCountry: 'France',
+    // Club Med has its own (claimed) SZN profile: jobs attach to it, its own posts win
+    companyProfileId: 'ec19bb30-9754-48c7-97e5-c2a6613c688b',
+  },
+  {
+    // Pierre & Vacances / Center Parcs group (DigitalRecruiters, same as MMV): sitemap of
+    // live adverts; mixed, so only jobs at a ski resort pass.
+    id: 'pierre-et-vacances', displayName: 'Pierre & Vacances', kind: 'pages', scope: 'mixed',
+    company: 'Pierre & Vacances', website: 'https://www.pierreetvacances.com', careersUrl: 'https://careers.groupepvcp.com/fr/annonces',
+    listUrls: ['https://careers.groupepvcp.com/fr/sitemap.xml'],
+    linkPattern: '^https://careers\\.groupepvcp\\.com/fr/annonce/\\d+-[a-z0-9-]+$', maxJobs: 80, defaultCountry: 'France',
+    excludePattern: '(negociat|immobili|syndic|agence)',
   },
   // EU_ATS_SOURCES_END
 ]

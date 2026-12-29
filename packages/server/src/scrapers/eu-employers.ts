@@ -938,17 +938,22 @@ export const EU_EMPLOYERS: DirectoryEmployer[] = [
   "id": "club-med",
   "name": "Club Med",
   "type": "hotel",
-  "website": "",
-  "careersUrl": "",
+  "website": "https://www.clubmed.co.uk",
+  "careersUrl": "https://www.clubmedjobs.com/en/seasonal-mountain-jobs",
   "resorts": [
    "Val d'Isère",
    "Tignes",
    "Val Thorens",
    "Les Arcs",
-   "Alpe d'Huez"
+   "Alpe d'Huez",
+   "La Plagne",
+   "Les Deux Alpes",
+   "La Rosière",
+   "Serre Chevalier",
+   "St. Moritz"
   ],
   "country": "France",
-  "description": "",
+  "description": "All-inclusive resort group running more than a dozen mountain resorts in the Alps, including Les Arcs Panorama, La Plagne 2100, Tignes, Val Thorens and Alpe d'Huez; it hires over 1,400 seasonal staff each winter, most housed and fed on site.",
   "socials": {},
   "scrape": null
  },
@@ -4182,6 +4187,42 @@ export const EU_EMPLOYERS: DirectoryEmployer[] = [
   ],
   "country": "Austria",
   "description": "Lift company of Fieberbrunn, part of the Skicircus Saalbach Hinterglemm Leogang Fieberbrunn, recruiting lift and car-park staff for the winter season (early December to early April).",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "pierre-et-vacances",
+  "name": "Pierre & Vacances",
+  "type": "hotel",
+  "website": "https://www.pierreetvacances.com",
+  "careersUrl": "https://careers.groupepvcp.com/fr/annonces",
+  "resorts": [
+   "Avoriaz",
+   "Les Arcs",
+   "Méribel",
+   "Les Deux Alpes",
+   "Alpe d'Huez"
+  ],
+  "country": "France",
+  "description": "French holiday-residence group with self-catering apartment residences in Alpine ski resorts such as Avoriaz, Les Arcs, Méribel and Les Deux Alpes, recruiting housekeeping, maintenance and reception staff for the winter season.",
+  "socials": {},
+  "scrape": null
+ },
+ {
+  "id": "groupe-skishop",
+  "name": "Groupe Skishop",
+  "type": "ski shop",
+  "website": "https://skishop.fr",
+  "careersUrl": "https://skishop.fr/offres-emploi",
+  "resorts": [
+   "Tignes",
+   "Val d'Isère",
+   "La Plagne",
+   "Les Arcs",
+   "Les Menuires"
+  ],
+  "country": "France",
+  "description": "Ski rental and sports shop group in Tignes, Val d'Isère, La Plagne, Les Arcs and Les Menuires, recruiting seasonal sales staff, ski technicians (skimen) and shop managers for the winter season.",
   "socials": {},
   "scrape": null
  }

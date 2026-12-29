@@ -168,6 +168,71 @@ export function languageLabel(lang: string | null | undefined): string | null {
   return `In ${LANGUAGE_NAMES[lang]}`
 }
 
+/** Google Translate's text box takes at most 5,000 characters. */
+const TRANSLATE_MAX_CHARS = 4800
+/** Google answers 400 once the whole URL passes ~16 KB; keep the encoded text well under it. */
+const TRANSLATE_MAX_ENCODED = 12000
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" }
+
+/** The job's stored HTML (description_clean) as plain text with paragraph breaks and bullets. */
+export function jobHtmlToText(html: string | null | undefined): string {
+  if (!html) return ''
+  return html
+    .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, '')
+    .replace(/<\s*li[^>]*>/gi, '\n• ')
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\/\s*(p|div|li|ul|ol|h[1-6]|tr|section|dl|dt|dd|blockquote)\s*>/gi, '\n')
+    .replace(/<\s*(p|div|h[1-6]|ul|ol|tr|section|dl|blockquote)[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+|#39);/gi, (m, e: string) => {
+      const k = e.toLowerCase()
+      if (k in ENTITIES) return ENTITIES[k]
+      if (k.startsWith('#x')) return String.fromCodePoint(parseInt(k.slice(2), 16))
+      if (k.startsWith('#')) return String.fromCodePoint(parseInt(k.slice(1), 10))
+      return m
+    })
+    .replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\n\n(?=• )/g, '\n')
+    .trim()
+}
+
+function fits(text: string): boolean {
+  return text.length <= TRANSLATE_MAX_CHARS && encodeURIComponent(text).length <= TRANSLATE_MAX_ENCODED
+}
+
+/** Longest start of `text` that fits, cut at a paragraph, then a sentence, then a word, with "…". */
+function clip(text: string): string {
+  if (fits(text)) return text
+  // Upper bound by characters first, then shrink until the encoded form fits too.
+  let n = Math.min(text.length, TRANSLATE_MAX_CHARS - 1)
+  while (n > 0 && !fits(text.slice(0, n) + '…')) n = Math.floor(n * 0.9)
+  const head = text.slice(0, n)
+  const cut = Math.max(head.lastIndexOf('\n'), head.search(/[.!?。]\s[^.!?。]*$/) + 1)
+  const at = cut > n * 0.6 ? cut : Math.max(head.lastIndexOf(' '), Math.floor(n * 0.6))
+  return head.slice(0, at).trimEnd() + ' …'
+}
+
+/**
+ * Google Translate with our own cleaned text (title + description) pasted in,
+ * into English: opens instantly, with none of the employer site's chrome,
+ * cookie walls or Google's site-proxy delays (29 Dec 2026). Long ads are
+ * clipped to what Google takes. Null when the ad is English or has no text.
+ */
+export function googleTranslateTextHref(
+  title: string | null | undefined,
+  html: string | null | undefined,
+  lang: string | null | undefined,
+): string | null {
+  if (!isJobLanguage(lang) || lang === 'en') return null
+  const body = jobHtmlToText(html)
+  if (!body) return null
+  const text = clip([title?.trim(), body].filter(Boolean).join('\n\n'))
+  return `https://translate.google.com/?sl=${lang}&tl=en&text=${encodeURIComponent(text)}&op=translate`
+}
+
 /**
  * Google Translate's view of the employer's own listing, into English, for a
  * non-English ad (the job page's "Translate to English"). Null when the ad is
