@@ -663,6 +663,8 @@ model user {
   instructor_specializations                    String[]
   instructor_teaching_languages                 String[]
   availability                                  Json?
+  /// Job categories (job_category ids, at most 5) the CV parse tagged, for job matching (00041).
+  match_categories                              String[]                        @default([])
   // Admin soft delete (00015)
   archived_at                                   DateTime?                       @db.Timestamptz(6)
   archived_by                                   String?                         @db.VarChar(255)

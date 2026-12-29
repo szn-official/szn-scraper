@@ -160,7 +160,7 @@ export class ScraperStore {
   async employerPosted(companyId: string): Promise<{ titles: Set<string>; urls: Set<string> }> {
     const rows = await this.db.$queryRaw<{ title: string; application_url: string | null; external_url: string | null }[]>`
       SELECT title, application_url, external_url FROM sznapp.job_post
-      WHERE company_id = ${companyId}::uuid AND source IS DISTINCT FROM 'external' AND status = 'active'`
+      WHERE company_id = ${companyId} AND source IS DISTINCT FROM 'external' AND status = 'active'`
     const titles = new Set(rows.map(r => foldTitle(r.title)).filter(Boolean))
     const urls = new Set(rows.flatMap(r => [r.application_url, r.external_url]).filter((u): u is string => !!u).map(canonicalUrl))
     return { titles, urls }
