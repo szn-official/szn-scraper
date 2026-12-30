@@ -25,6 +25,12 @@ export interface SiteMeta {
   siteName?: string
   description?: string
   ogImage?: string
+  /**
+   * Banner candidates, best first: og:image, twitter:image, the
+   * organisation's JSON-LD image, then large hero/slider images near the top
+   * of the page. Checked (size, landscape, not a logo) by the enricher.
+   */
+  covers: string[]
   /** Web app manifest URL (its icons are often the best square logo). */
   manifest?: string
   icons: IconCandidate[]
@@ -71,7 +77,7 @@ export function parseSiteMeta(html: string, baseUrl: string): SiteMeta {
   const baseTag = head.match(/<base\s[^>]*>/i)
   if (baseTag) base = absolutise(attrs(baseTag[0]).href, baseUrl) ?? baseUrl
 
-  const meta: SiteMeta = { icons: [], socials: {} }
+  const meta: SiteMeta = { icons: [], socials: {}, covers: [] }
   const titleM = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
   if (titleM) meta.title = clean(titleM[1])
 
@@ -80,6 +86,7 @@ export function parseSiteMeta(html: string, baseUrl: string): SiteMeta {
     const key = (a.property || a.name || a.itemprop || '').toLowerCase()
     const content = a.content
     if (!content) continue
+    if (/^(og:image(:secure_url|:url)?|twitter:image(:src)?)$/.test(key)) { const u = absolutise(content, base); if (u) meta.covers.push(u) }
     if (key === 'og:site_name') meta.siteName = clean(content)
     else if ((key === 'og:image' || key === 'og:image:secure_url' || key === 'og:image:url') && !meta.ogImage) meta.ogImage = absolutise(content, base)
     else if ((key === 'twitter:image' || key === 'twitter:image:src') && !meta.ogImage) meta.ogImage = absolutise(content, base)
@@ -115,11 +122,21 @@ export function parseSiteMeta(html: string, baseUrl: string): SiteMeta {
       if (abs && /Organization|Corporation|LocalBusiness|Hotel|Resort|Brand|LodgingBusiness|TravelAgency/i.test(type)) {
         meta.icons.push({ url: abs, size: 0, kind: 'jsonld-logo' })
       }
+      if (/Organization|LocalBusiness|Hotel|Resort|LodgingBusiness|TravelAgency/i.test(type)) {
+        for (const im of ([] as unknown[]).concat(node.image ?? []).slice(0, 3)) {
+          const iu = typeof im === 'string' ? im : (im && typeof im === 'object' ? String((im as Record<string, unknown>).url ?? (im as Record<string, unknown>).contentUrl ?? '') : '')
+          const abs2 = absolutise(iu, base)
+          if (abs2) meta.covers.push(abs2)
+        }
+      }
       for (const s of ([] as unknown[]).concat(node.sameAs ?? [])) {
         if (typeof s === 'string') addSocial(meta.socials, s)
       }
     }
   }
+
+  for (const u of heroImages(html, base)) meta.covers.push(u)
+  meta.covers = [...new Set(meta.covers)]
 
   // The site header's own logo image (<header>, else the top of <body>).
   for (const url of headerLogos(html, base)) meta.icons.push({ url, size: 0, kind: 'header-logo' })
@@ -161,6 +178,43 @@ export function headerLogos(html: string, base: string): string[] {
     brandCtx = 0 // a logo/brand container holds one logo image
     if (!/logo/i.test(hay) && !inBrand) continue
     const u = absolutise(src, base)
+    if (u && !out.includes(u)) out.push(u)
+  }
+  return out
+}
+
+/**
+ * Large photos near the top of the page (a hero, slider or header image): an
+ * <img> whose srcset offers >= 1200 px or whose class/src says hero, slider,
+ * banner, header, cover or stage, and CSS background images there. Logos and
+ * icons are skipped; at most 6.
+ */
+export function heroImages(html: string, base: string): string[] {
+  const b = Math.max(0, html.search(/<body[\s>]/i))
+  const scope = html.slice(b, b + 150_000)
+  const out: string[] = []
+  for (const m of scope.matchAll(/<img\s[^>]*>/gi)) {
+    if (out.length >= 6) break
+    const a = attrs(m[0])
+    let best = '', bw = 0
+    for (const part of (a.srcset || a['data-srcset'] || '').split(',')) {
+      const [u, w] = part.trim().split(/\s+/)
+      const n = w && /^\d+w$/.test(w) ? Number(w.slice(0, -1)) : 0
+      if (u && n > bw) { bw = n; best = u }
+    }
+    const src = best || a['data-src'] || a['data-lazy-src'] || a.src || ''
+    const hay = `${a.class ?? ''} ${a.id ?? ''} ${src}`
+    if (!src || /logo|icon|avatar|badge|flag|sprite|\.svg(\?|$)/i.test(hay)) continue
+    const width = Number((a.width || '').replace(/\D/g, '')) || 0
+    if (bw < 1200 && width < 1200 && !/hero|slider|slide|banner|header|cover|stage|keyvisual|teaser/i.test(hay)) continue
+    const u = absolutise(src, base)
+    if (u && !out.includes(u)) out.push(u)
+  }
+  for (const m of scope.slice(0, 100_000).matchAll(/background(?:-image)?\s*:\s*url\(\s*['"]?([^'")]+)/gi)) {
+    if (out.length >= 6) break
+    const raw = decodeEntities(m[1])
+    if (!/\.(jpe?g|webp|png|avif)(\?|$)/i.test(raw) || /logo|icon|pattern|texture/i.test(raw)) continue
+    const u = absolutise(raw, base)
     if (u && !out.includes(u)) out.push(u)
   }
   return out

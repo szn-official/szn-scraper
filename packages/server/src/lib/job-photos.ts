@@ -256,10 +256,20 @@ export const COVER_FAMILY: [string, SceneFamily][] = [
   ['assets.nisade.com/accommodation/', 'any'],
 ]
 
+/**
+ * Covers we store ourselves after reviewing them by eye carry their family in
+ * the file name: profile-images/companies/<id>/cover/<family>-<hash>.webp
+ * (30 Dec 2026 banner pass). auto-<hash> (the enricher's unreviewed copies)
+ * has no family.
+ */
+const STORED_COVER_FAMILY = /\/profile-images\/companies\/[^/]+\/cover\/(snow|sea|summer|land|road|any)-[0-9a-f]{8,}\.[a-z]+$/
+
 /** The family of an employer cover, or null when it isn't one we have reviewed. */
 export function coverFamily(url: string | null | undefined): SceneFamily | null {
   const hp = hostPath(url ?? '')
   if (!hp) return null
+  const stored = hp.match(STORED_COVER_FAMILY)
+  if (stored) return stored[1] as SceneFamily
   for (const [prefix, fam] of COVER_FAMILY) if (hp.startsWith(prefix)) return fam
   return null
 }

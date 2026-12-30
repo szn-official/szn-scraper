@@ -6,6 +6,7 @@
  */
 import { fold } from './geo.js'
 import { stripPictographs } from './clean.js'
+import { emailDomain, isFreeMail } from '../../lib/companyDomain.js'
 
 /** Job boards, ATS and social hosts: never a company's own homepage. */
 export const NOT_A_HOMEPAGE = /(^|\.)(francetravail\.fr|pole-emploi\.fr|ski-jobs\.com|coolworks\.com|taleo\.net|dayforcehcm\.com|bamboohr\.com|breezy\.hr|tribepad[-a-z]*\.com|myworkdayjobs\.com|workday\.com|successfactors\.(com|eu)|smartrecruiters\.com|teamtailor\.com|pinpointhq\.com|mountaincareers\.com|vailresortscareers\.com|alterramtnco\.com|chairliftcareers\.com|workaseason\.com|seasonworkers\.com|natives\.co\.uk|indeed\.[a-z.]+|linkedin\.com|facebook\.com|instagram\.com|google\.[a-z.]+|greenhouse\.io|lever\.co|recruitee\.com|jobvite\.com|icims\.com|applytojob\.com|personio\.(de|com)|softy\.pro|refline\.ch|talosats-careers\.com|careers-page\.com|workable\.com|hiringthing\.com|jazzhr\.com|peoplehr\.net)$/i
@@ -19,6 +20,26 @@ export function hostOf(url: string | null | undefined): string | undefined {
 export function isJobBoardWebsite(url: string | null | undefined): boolean {
   const host = hostOf(url)
   return !!host && NOT_A_HOMEPAGE.test(host)
+}
+
+/**
+ * The employer's own homepage from the work e-mail a job ad gives
+ * (rh@higalik-hotel.com -> https://higalik-hotel.com), for boards that list
+ * many employers and carry no website (Les Belleville, Dec 2026 logo pass).
+ * Free-mail (gmail, orange.fr...), job-board and the board's own domains are
+ * never a homepage. Only a lead: the enricher reads the page and keeps it
+ * only when its title or host names the company (pageMatchesCompany), so a
+ * group domain (belambra.fr for one of its hotels) gives no wrong logo.
+ */
+export function websiteFromEmails(text: string | null | undefined, exclude: string[] = []): string | undefined {
+  if (!text) return undefined
+  for (const m of text.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)) {
+    const d = emailDomain(m[0])
+    if (!d || isFreeMail(d) || NOT_A_HOMEPAGE.test(d)) continue
+    if (exclude.some(x => d === x || d.endsWith(`.${x}`))) continue
+    return `https://${d}`
+  }
+  return undefined
 }
 
 /**

@@ -1,3 +1,4 @@
+packages/server/src/lib/companyDomain.ts
 packages/server/src/lib/description-cleanup.ts
 packages/server/src/lib/description-format.ts
 packages/server/src/lib/description-rules.ts

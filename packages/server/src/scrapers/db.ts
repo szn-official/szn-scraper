@@ -188,6 +188,16 @@ export class ScraperStore {
         orderBy: { created_at: 'asc' },
         select: { id: true },
       })
+    // A scraper-owned profile with no website takes the one this posting names
+    // (a board ad's employer site), so the enricher can read its logo and
+    // cover next run (enriched_at cleared). Never replaces a website, never
+    // touches a profile someone owns. Once per company per run (slug cache).
+    if (existing && website) {
+      await this.db.company_profile.updateMany({
+        where: { id: existing.id, user_id: null, OR: [{ website: null }, { website: '' }] },
+        data: { website, enriched_at: null },
+      })
+    }
     const id = existing?.id ?? (await this.db.company_profile.create({
       data: {
         name,

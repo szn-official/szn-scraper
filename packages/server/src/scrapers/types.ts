@@ -28,6 +28,12 @@ export interface RawPosting {
   employmentType?: string
   /** Hiring brand when a source covers several (e.g. a resort within a group). */
   companyName?: string
+  /**
+   * That brand's own homepage when the source names it (a board ad's work
+   * e-mail domain, JSON-LD hiringOrganization url/sameAs). Filled into an
+   * empty company website so the enricher can find its logo and cover.
+   */
+  companyWebsite?: string
   /** When the employer posted it (their own date, not when we saw it). */
   postedAt?: Date
   /** The adapter looked for a posted date on this run (job page or detail read), found or not. */

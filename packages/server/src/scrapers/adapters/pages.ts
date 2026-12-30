@@ -18,6 +18,7 @@ import { decodeEntities, htmlToText } from '../lib/text.js'
 import { parsePostedDate, postedFromHtml } from '../lib/posted.js'
 import { categorise } from '../lib/classify.js'
 import { stripHeadingWords } from '../lib/clean.js'
+import { NOT_A_HOMEPAGE, hostOf, websiteFromEmails } from '../lib/company-clean.js'
 
 /**
  * A job page we read within this many days, whose job we hold in full, is not
@@ -153,7 +154,7 @@ interface JsonLdJob {
   datePosted?: string
   validThrough?: string
   employmentType?: string | string[]
-  hiringOrganization?: { name?: string }
+  hiringOrganization?: { name?: string; url?: string; sameAs?: string | string[] }
   jobLocation?: JsonLdPlace | JsonLdPlace[]
   baseSalary?: { currency?: string; value?: { minValue?: number; maxValue?: number; value?: number; unitText?: string } | number }
   image?: string | { url?: string }
@@ -225,6 +226,7 @@ export function jobFromJsonLd(j: JsonLdJob, pageUrl: string, company: string, hi
   const id = typeof j.identifier === 'object' ? j.identifier?.value : j.identifier
   const img = typeof j.image === 'string' ? j.image : j.image?.url
   return {
+    ...(hiringOrg ? { companyWebsite: hiringOrgWebsite(j, pageUrl) } : {}),
     externalId: String(id ?? j.url ?? pageUrl),
     title,
     url: j.url && /^https?:\/\//.test(j.url) ? j.url : pageUrl,
@@ -239,6 +241,25 @@ export function jobFromJsonLd(j: JsonLdJob, pageUrl: string, company: string, hi
     salaryText: salaryText(j.baseSalary),
     imageUrl: img && /^https:\/\//.test(img) ? img : undefined,
   }
+}
+
+/**
+ * A board job's employer homepage: the JSON-LD hiringOrganization url/sameAs
+ * when it is off the board's own host, else the domain of a work e-mail in the
+ * ad. Socials, job boards and the board itself never count.
+ */
+export function hiringOrgWebsite(j: Pick<JsonLdJob, 'hiringOrganization' | 'description'>, pageUrl: string): string | undefined {
+  const board = hostOf(pageUrl) ?? ''
+  const boardRoot = board.split('.').slice(-2).join('.')
+  const urls = [j.hiringOrganization?.url, ...([] as unknown[]).concat(j.hiringOrganization?.sameAs ?? [])]
+  for (const u of urls) {
+    if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue
+    const h = hostOf(u)
+    if (!h || NOT_A_HOMEPAGE.test(h) || h === board || h.endsWith(`.${boardRoot}`) || h === boardRoot) continue
+    if (/(^|\.)(instagram|facebook|youtube|tiktok|twitter|x|linkedin|pinterest|wa\.me|whatsapp)\./i.test(`${h}.`)) continue
+    return `https://${new URL(u).hostname.toLowerCase()}`
+  }
+  return websiteFromEmails(decodeEntities(String(j.description ?? '')), [boardRoot])
 }
 
 /** Job links on a listing page: absolute URLs matching the pattern, with their link text. */

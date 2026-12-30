@@ -62,6 +62,20 @@ export type SelfHostResult = { url: string; stored: true; key: string } | { url:
  * original URL (stored: false) with the reason.
  */
 export async function selfHostLogo(http: Pick<PoliteHttp, 'head'>, store: LogoStore | null, companyId: string, url: string): Promise<SelfHostResult> {
+  return selfHostImage(http, store, companyId, url, 'logo')
+}
+
+/**
+ * The same copy for an employer's banner (cover): companies/<id>/cover/auto-<hash>.<ext>.
+ * "auto-" marks an unreviewed copy (lib/job-photos coverFamily gives it no
+ * family, so job cards treat it as the employer's usual world). Covers over
+ * the bucket's 2 MB limit keep their external URL.
+ */
+export async function selfHostCover(http: Pick<PoliteHttp, 'head'>, store: LogoStore | null, companyId: string, url: string): Promise<SelfHostResult> {
+  return selfHostImage(http, store, companyId, url, 'cover')
+}
+
+async function selfHostImage(http: Pick<PoliteHttp, 'head'>, store: LogoStore | null, companyId: string, url: string, kind: 'logo' | 'cover'): Promise<SelfHostResult> {
   if (!store) return { url, stored: false, reason: 'no_store' }
   if (isSelfHostedLogo(url, store.publicBase)) return { url, stored: false, reason: 'already_ours' }
   if (!/^https:\/\//i.test(url)) return { url, stored: false, reason: 'not_https' }
@@ -82,7 +96,7 @@ export async function selfHostLogo(http: Pick<PoliteHttp, 'head'>, store: LogoSt
   if (!fmt) return { url, stored: false, reason: /<svg/i.test(new TextDecoder().decode(bytes.subarray(0, 2048))) ? 'svg' : 'not_raster' }
   const size = imageSize(bytes)
   if (size && (size.width < 16 || size.height < 16)) return { url, stored: false, reason: 'tiny' }
-  const key = `companies/${companyId}/logo/auto-${(await sha256Hex(bytes)).slice(0, 16)}.${EXT[fmt]}`
+  const key = `companies/${companyId}/${kind}/auto-${(await sha256Hex(bytes)).slice(0, 16)}.${EXT[fmt]}`
   try {
     return { url: await store.put(key, bytes, RASTER[fmt]), stored: true, key }
   } catch (err) {

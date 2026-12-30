@@ -6,6 +6,7 @@
  */
 import type { AdapterContext, RawPosting } from '../types.js'
 import { xmlItems, xmlText } from '../lib/text.js'
+import { websiteFromEmails } from '../lib/company-clean.js'
 
 // ── Personio: https://{sub}.jobs.personio.{de|com}/xml ─────────────────────
 
@@ -445,6 +446,9 @@ export interface BellevilleAd {
   emploi_valid?: string | null
   emploi_disabled?: string | null
   categ_nom?: string | null
+  /** The employer's contact e-mail(s); their domain is the employer's own site when it isn't free-mail. */
+  emploi_mail?: string | null
+  emploi_contact?: string | null
 }
 
 export const BELLEVILLE_LIST = 'https://emploi.lesbelleville.fr/travailleurs-saisonniers/offres-d-emploi.html'
@@ -500,6 +504,7 @@ export function parseBellevilleAd(id: string, ad: BellevilleAd, now = new Date()
     department: ad.categ_nom ?? undefined,
     employmentType: [ad.emploi_saison ? `Seasonal (${ad.emploi_saison})` : undefined, contract || undefined].filter(Boolean).join(', ') || undefined,
     companyName: (ad.emploi_lieu ?? '').replace(/\s+/g, ' ').trim() || undefined,
+    companyWebsite: websiteFromEmails(`${ad.emploi_mail ?? ''} ${ad.emploi_contact ?? ''}`, ['lesbelleville.fr']),
     postedAt: ymd(ad.emploi_date_publi),
     postedChecked: true,
     startDate: ymd(ad.emploi_date_debut),

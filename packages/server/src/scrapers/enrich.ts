@@ -4,7 +4,9 @@
  * never on a page request. Logos are copied into Supabase Storage and our URL
  * is stored (lib/logo-store.ts, 29 Dec 2026); the external URL is kept only
  * when copying isn't possible (no storage key, SVG, download failed). Covers
- * are still stored as URLs.
+ * (banners) are picked from og:image, twitter:image, JSON-LD image and hero
+ * images (>= 1200 px, landscape, not a logo) and copied the same way when
+ * under the bucket's 2 MB limit (30 Dec 2026), else kept as the URL.
  *
  * Politeness and cost:
  * - one homepage request per company per run, robots.txt respected, the
@@ -19,7 +21,7 @@
  */
 import type { PrismaClient, Prisma } from '@szn/database'
 import { pngIsLight } from './lib/png-light.js'
-import { selfHostLogo, supabaseLogoStore, isSelfHostedLogo, type LogoStore } from './lib/logo-store.js'
+import { selfHostCover, selfHostLogo, supabaseLogoStore, isSelfHostedLogo, type LogoStore } from './lib/logo-store.js'
 import { PoliteHttp, RobotsDisallowedError } from './lib/http.js'
 import { imageSize } from './lib/image-probe.js'
 import {
@@ -117,6 +119,8 @@ export interface EnrichReport {
   jobImagesFilled: number
   /** New logos copied into our storage (the rest of logoFilled kept the external URL). */
   logoSelfHosted?: number
+  /** New covers copied into our storage (the rest of coverFilled kept the external URL, e.g. over 2 MB). */
+  coverSelfHosted?: number
   /** Logos already on file that were hotlinked and are now copied into our storage. */
   logosRehosted?: number
   totals?: { companies: number; withLogo: number; withCover: number; withSocials: number; activeJobs: number; activeJobsWithImage: number }
@@ -291,18 +295,47 @@ export async function pickLogo(http: PoliteHttp, meta: SiteMeta, pageUrl: string
   return wide
 }
 
-/** Check a cover URL: a landscape photo-sized image. */
+/** A banner is shown up to ~1200 px wide (company page 4:1 / 5:2, job cards): smaller looks soft. */
+export const COVER_MIN_WIDTH = 1200
+
+/** Check a cover URL: a landscape photo at least COVER_MIN_WIDTH wide, not a strip. */
 export async function validCover(http: PoliteHttp, url: string): Promise<boolean> {
   try {
     const r = await http.head(url)
     if (!r.contentType.startsWith('image/') || r.contentType.includes('svg') || r.contentType.includes('icon')) return false
-    if (r.length !== null && (r.length < 5_000 || r.length > MAX_COVER_BYTES)) return false
+    if (r.length !== null && (r.length < 20_000 || r.length > MAX_COVER_BYTES)) return false
     const size = imageSize(r.bytes)
     if (!size) return true // progressive JPEG headers can sit past 64 KB; type + size passed
-    return size.width >= 600 && size.width / Math.max(1, size.height) >= 1.2
+    const ratio = size.width / Math.max(1, size.height)
+    return size.width >= COVER_MIN_WIDTH && ratio >= 1.25 && ratio <= 4
   } catch {
     return false
   }
+}
+
+/**
+ * The page's best banner: the first candidate (og:image, twitter:image,
+ * JSON-LD image, hero images; SiteMeta.covers) that isn't a logo, icon,
+ * screenshot or stand-in (isJunkPhotoUrl) and checks out as a large landscape
+ * photo. At most `max` image checks. Text-heavy promo graphics can't be told
+ * from photos by size alone; the reviewed backfill catches those.
+ */
+export async function pickCover(http: PoliteHttp, meta: Pick<SiteMeta, 'covers' | 'ogImage'>, logoUrl?: string, max = 4): Promise<string | undefined> {
+  const list = [...new Set([...(meta.covers ?? []), ...(meta.ogImage ? [meta.ogImage] : [])])]
+  let tried = 0
+  for (const u of list) {
+    if (tried >= max) break
+    if (u === logoUrl || isJunkPhotoUrl(u)) continue
+    try { if (/logo|favicon|icon/i.test(new URL(u).pathname)) continue } catch { continue }
+    tried++
+    if (await validCover(http, u)) return u
+  }
+  return undefined
+}
+
+/** A stored cover that is a real image (the legacy /images/placeholders/* stock paths count as none). */
+export function hasCover(v: string | null | undefined): boolean {
+  return !!v && !v.startsWith('/images/placeholders/')
 }
 
 export interface CompanyPatch {
@@ -331,8 +364,9 @@ export async function enrichOne(http: PoliteHttp, c: EnrichCandidate, homepage: 
     const logo = await pickLogo(http, meta, page.url)
     if (logo) patch.logo_url = logo
   }
-  if (!c.cover_image_url && meta.ogImage && meta.ogImage !== patch.logo_url && !/logo|favicon|icon/i.test(new URL(meta.ogImage).pathname) && !isJunkPhotoUrl(meta.ogImage)) {
-    if (await validCover(http, meta.ogImage)) patch.cover_image_url = meta.ogImage
+  if (!hasCover(c.cover_image_url)) {
+    const cover = await pickCover(http, meta, patch.logo_url ?? c.logo_url ?? undefined)
+    if (cover) patch.cover_image_url = cover
   }
   const have = asSocials(c.social_links)
   const add: SocialLinks = {}
@@ -387,7 +421,7 @@ export async function loadCandidates(db: PrismaClient, limit: number): Promise<{
            -- hiring now and still no logo: look again weekly (sites change, walls lift)
            OR (coalesce(c.logo_url, '') = '' AND c.enriched_at < now() - make_interval(days => ${RETRY_NO_LOGO_DAYS})
                AND EXISTS (SELECT 1 FROM sznapp.job_post j WHERE j.company_id = c.id AND j.status = 'active')))
-      AND (coalesce(c.logo_url, '') = '' OR coalesce(c.cover_image_url, '') = ''
+      AND (coalesce(c.logo_url, '') = '' OR coalesce(c.cover_image_url, '') = '' OR c.cover_image_url LIKE '/images/placeholders/%'
            OR c.social_links IS NULL OR c.social_links::text IN ('null', '{}', '[]'))
     ORDER BY (SELECT count(*) FROM sznapp.job_post j WHERE j.company_id = c.id AND j.status = 'active') DESC, c.created_at ASC
     LIMIT ${limit}`
@@ -406,7 +440,7 @@ async function writePatch(db: PrismaClient, id: string, p: CompanyPatch, fetched
   await db.$executeRaw`
     UPDATE sznapp.company_profile SET
       logo_url = CASE WHEN coalesce(logo_url, '') = '' THEN coalesce(${p.logo_url ?? null}, logo_url) ELSE logo_url END,
-      cover_image_url = CASE WHEN coalesce(cover_image_url, '') = '' THEN coalesce(${p.cover_image_url ?? null}, cover_image_url) ELSE cover_image_url END,
+      cover_image_url = CASE WHEN coalesce(cover_image_url, '') = '' OR cover_image_url LIKE '/images/placeholders/%' THEN coalesce(${p.cover_image_url ?? null}, cover_image_url) ELSE cover_image_url END,
       social_links = CASE WHEN ${p.social_links ? JSON.stringify(p.social_links) : null}::jsonb IS NULL THEN social_links
                           ELSE ${p.social_links ? JSON.stringify(p.social_links) : null}::jsonb || coalesce(CASE WHEN jsonb_typeof(social_links) = 'object' THEN social_links END, '{}'::jsonb) END,
       website = CASE WHEN ${p.website ?? null}::text IS NOT NULL AND user_id IS NULL THEN ${p.website ?? null} ELSE website END,
@@ -493,8 +527,8 @@ export async function enrichCompanies(db: PrismaClient, opts: EnrichOptions = {}
         const first = home.url ? await enrichOne(http, c, home.url, !!home.fromBrandMap) : { patch: {} as CompanyPatch, fetched: false, reason: home.reason }
         let { patch, fetched, reason } = first
         // Homepage gave no logo/cover (or couldn't be read): try the employer's own careers site.
-        if (careers && careers !== home.url && ((!c.logo_url && !patch.logo_url) || (!c.cover_image_url && !patch.cover_image_url))) {
-          const second = await enrichOne(http, { ...c, logo_url: c.logo_url || patch.logo_url || null, cover_image_url: c.cover_image_url || patch.cover_image_url || null, social_links: patch.social_links ?? c.social_links, description: patch.description ?? c.description }, careers, false)
+        if (careers && careers !== home.url && ((!c.logo_url && !patch.logo_url) || (!hasCover(c.cover_image_url) && !patch.cover_image_url))) {
+          const second = await enrichOne(http, { ...c, logo_url: c.logo_url || patch.logo_url || null, cover_image_url: (hasCover(c.cover_image_url) ? c.cover_image_url : null) || patch.cover_image_url || null, social_links: patch.social_links ?? c.social_links, description: patch.description ?? c.description }, careers, false)
           const p2 = second.patch
           patch = { ...patch, logo_url: patch.logo_url ?? p2.logo_url, cover_image_url: patch.cover_image_url ?? p2.cover_image_url }
           if (!patch.logo_url) delete patch.logo_url
@@ -512,7 +546,13 @@ export async function enrichCompanies(db: PrismaClient, opts: EnrichOptions = {}
             else if (h.reason !== 'no_store') skip(`logo_kept_external_${h.reason.split(':')[0]}`)
           }
         }
-        if (patch.cover_image_url) report.coverFilled++
+        if (patch.cover_image_url) {
+          report.coverFilled++
+          if (!opts.dryRun) {
+            const h = await selfHostCover(http, store, c.id, patch.cover_image_url)
+            if (h.stored) { patch.cover_image_url = h.url; report.coverSelfHosted = (report.coverSelfHosted ?? 0) + 1 }
+          }
+        }
         if (patch.social_links) report.socialsFilled++
         if (patch.description) report.descriptionFilled++
         if (patch.website) report.websiteFilled++
@@ -542,7 +582,7 @@ export function enrichMarkdown(r: EnrichReport): string {
   return [
     '## Company enrichment',
     `Read ${r.attempted} of ${r.candidates} candidate companies (${r.fetched} homepages fetched) in ${Math.round(r.durationMs / 1000)} s.`,
-    `Filled: logo ${r.logoFilled} (${r.logoSelfHosted ?? 0} copied to our storage; ${r.logosRehosted ?? 0} hotlinked logos rehosted), cover ${r.coverFilled}, socials ${r.socialsFilled}, description ${r.descriptionFilled}, website ${r.websiteFilled}; job images from resort photos ${r.jobImagesFilled}.`,
+    `Filled: logo ${r.logoFilled} (${r.logoSelfHosted ?? 0} copied to our storage; ${r.logosRehosted ?? 0} hotlinked logos rehosted), cover ${r.coverFilled} (${r.coverSelfHosted ?? 0} copied to our storage), socials ${r.socialsFilled}, description ${r.descriptionFilled}, website ${r.websiteFilled}; job images from resort photos ${r.jobImagesFilled}.`,
     `Skipped: ${Object.entries(r.skipped).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`,
     t ? `Now: ${t.withLogo}/${t.companies} companies with a logo, ${t.withCover} with a cover, ${t.withSocials} with socials; ${t.activeJobsWithImage}/${t.activeJobs} active jobs with an image.` : '',
     r.errors.length ? `Errors: ${r.errors.slice(0, 5).join('; ')}` : '',

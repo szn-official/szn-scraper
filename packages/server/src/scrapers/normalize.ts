@@ -146,7 +146,8 @@ export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 's
       rawTitle: clip(title, 500),
       description: fullDescription,
       companyName: clip((raw.companyName || plugin.defaultCompany).trim(), 255),
-      companyWebsite: plugin.companyWebsite,
+      // The ad's own employer site (board ads) wins over the source's default company's.
+      companyWebsite: raw.companyWebsite ?? plugin.companyWebsite,
       ...(plugin.companyProfileId ? { companyId: plugin.companyProfileId } : {}),
       type,
       locationText: raw.locationText,
