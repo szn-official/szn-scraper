@@ -463,11 +463,11 @@ export interface WorldSeason {
   end: number | null
 }
 
-type SeasonKindDb = 'winter_north' | 'summer_north' | 'winter_south' | 'year_round'
+type SeasonKindDb = 'winter_north' | 'summer_north' | 'winter_south' | 'summer_south' | 'year_round'
 
 const SOUTH = new Set(['australia', 'new zealand', 'chile', 'argentina', 'south africa', 'lesotho'])
 const DEFAULT_MONTHS: Record<SeasonKindDb, [number, number] | null> = {
-  winter_north: [12, 4], summer_north: [5, 9], winter_south: [6, 10], year_round: null,
+  winter_north: [12, 4], summer_north: [5, 9], winter_south: [6, 10], summer_south: [10, 4], year_round: null,
 }
 
 export interface WorldSeasonInput {
@@ -511,7 +511,20 @@ export function classifyWorldSeason(i: WorldSeasonInput): WorldSeason {
   const end = validMonth(i.endDate) ?? det.endDate
   let season: SeasonKindDb
   if (south) {
-    season = 'winter_south'
+    // Southern hemisphere (30 Dec 2026): snow is the southern winter (Jun–Oct);
+    // everything else (islands, holiday parks, harvests, vintage) is the
+    // southern summer (Oct–Apr) unless its dates, or the source's months,
+    // centre on May–Sep (cattle-station dry season, winter vegetables).
+    if (world === 'snow' || (winterTitle && /\b(ski|snow|snowboard|lift|ski patrol)\b/.test(t))) {
+      season = 'winter_south'
+    } else if (start) {
+      const mid = end && end > start ? new Date((start.getTime() + end.getTime()) / 2) : start
+      season = southSeasonOfMonth(mid.getUTCMonth() + 1)
+    } else if (i.months && (i.season === 'winter_south' || i.season === 'summer_south')) {
+      season = southSeasonOfMonth(midMonth(i.months))
+    } else {
+      season = 'summer_south'
+    }
   } else if (world === 'snow') {
     season = 'winter_north'
   } else if (winterTitle) {
@@ -532,7 +545,7 @@ export function classifyWorldSeason(i: WorldSeasonInput): WorldSeason {
   const span = start && end ? end.getTime() - start.getTime() : 0
   if (start && end && span >= 45 * 86_400_000 && span < 366 * 86_400_000) {
     months = [start.getUTCMonth() + 1, end.getUTCMonth() + 1]
-  } else if (i.months && (i.season === undefined || i.season === season)) {
+  } else if (i.months && (i.season === undefined || i.season === season || southSourceMonths(i, season, world))) {
     // The source's own months (Neilson Apr–Oct) hold for its default season.
     months = i.months
   } else {
@@ -540,6 +553,23 @@ export function classifyWorldSeason(i: WorldSeasonInput): WorldSeason {
   }
   if (season === 'year_round') months = null
   return { world, season, start: months?.[0] ?? null, end: months?.[1] ?? null }
+}
+
+/** A southern source's months (vintage Feb–May) hold when they gave the job its southern season. */
+function southSourceMonths(i: WorldSeasonInput, season: SeasonKindDb, world: World): boolean {
+  if (!i.months || world === 'snow' || (i.season !== 'winter_south' && i.season !== 'summer_south')) return false
+  return (season === 'winter_south' || season === 'summer_south') && season === southSeasonOfMonth(midMonth(i.months))
+}
+
+/** Oct–Apr is the southern summer, May–Sep the southern winter. */
+function southSeasonOfMonth(m: number): SeasonKindDb {
+  return m >= 5 && m <= 9 ? 'winter_south' : 'summer_south'
+}
+
+/** Middle month of a (possibly wrapping) month span: [10, 4] -> 1, [3, 11] -> 7, [2, 5] -> 3. */
+export function midMonth([s, e]: [number, number]): number {
+  const len = (e - s + 12) % 12
+  return ((s - 1 + Math.floor(len / 2)) % 12) + 1
 }
 
 function validMonth(d?: Date): Date | undefined {

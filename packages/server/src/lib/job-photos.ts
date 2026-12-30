@@ -134,7 +134,7 @@ export const SCENE_PHOTOS: Record<Scene, string[]> = {
  */
 export type BeachRegion = 'med' | 'tropical'
 
-const TROPICAL = / (maldives|mauritius|seychelles|caribbean|bahamas|barbados|jamaica|antigua|st lucia|saint lucia|grenada|tobago|bvi|british virgin islands|virgin islands|turks and caicos|dominican republic|punta cana|cuba|mexico|cancun|riviera maya|tulum|costa rica|belize|thailand|phuket|koh samui|ko samui|krabi|bali|lombok|indonesia|malaysia|langkawi|philippines|vietnam|sri lanka|zanzibar|kenya|tanzania|fiji|tahiti|bora bora|polynesia|hawaii|maui|okinawa|cape verde|cabo verde|ravenala|tropical|tropics) /g
+const TROPICAL = / (maldives|mauritius|seychelles|caribbean|bahamas|barbados|jamaica|antigua|st lucia|saint lucia|grenada|tobago|bvi|british virgin islands|virgin islands|turks and caicos|dominican republic|punta cana|cuba|mexico|cancun|riviera maya|tulum|costa rica|belize|thailand|phuket|koh samui|ko samui|krabi|bali|lombok|indonesia|malaysia|langkawi|philippines|vietnam|sri lanka|zanzibar|kenya|tanzania|fiji|tahiti|bora bora|polynesia|hawaii|maui|okinawa|cape verde|cabo verde|ravenala|tropical|tropics|australia|queensland|whitsundays?|hamilton island|great barrier reef|new south wales) /g
 const MEDITERRANEAN = / (greece|greek|crete|corfu|kos|rhodes|lefkada|zakynthos|kefalonia|halkidiki|messini|messinia|buca|vounaki|peloponnese|croatia|dalmatia|dubrovnik|hvar|turkey|turkish|bodrum|adakoy|marmaris|fethiye|antalya|aegean|cyprus|malta|spain|mallorca|majorca|menorca|ibiza|sardinia|sicily|italy|portugal|algarve|mediterranean|med|montenegro|albania|cote d azur) /g
 
 function count(re: RegExp, t: string): number {
@@ -143,15 +143,19 @@ function count(re: RegExp, t: string): number {
 
 /** Tropical when the title or place names a tropical place, or the description does more than it names a Mediterranean one. */
 export function beachRegion(job: Pick<SceneInput, 'title' | 'place' | 'description'>): BeachRegion {
-  const head = foldText(`${job.title ?? ''} ${job.place ?? ''}`)
+  // "MED 1 / MED 2" is an Australian marine engine certificate, not the Mediterranean.
+  const head = foldText(`${job.title ?? ''} ${job.place ?? ''}`).replace(/ med (?=\d)/g, ' ')
   const ht = count(TROPICAL, head), hm = count(MEDITERRANEAN, head)
   if (ht || hm) return ht > hm ? 'tropical' : 'med'
-  const d = foldText((job.description ?? '').replace(/<[^>]+>/g, ' ').slice(0, 4000))
+  const d = foldText((job.description ?? '').replace(/<[^>]+>/g, ' ').slice(0, 4000)).replace(/ med (?=\d)/g, ' ')
   return count(TROPICAL, d) > count(MEDITERRANEAN, d) ? 'tropical' : 'med'
 }
 
 /** Beach and pool photos for a tropical resort. */
 export const TROPICAL_PHOTOS: string[] = ['sea-pool-tropical', 'sea-pool-palms', 'sea-infinity-pool', 'road-resort-palms', 'sea-beach-hotel', 'sea-resort-pool']
+
+/** Ships and ferries in warm water (Australia, the Caribbean): no glaciers or Antarctic ice (30 Dec 2026). */
+export const WARM_CRUISE_PHOTOS: string[] = ['sea-cruise-ship-sea', 'sea-cruise-pool-deck', 'sea-cruise-harbour', 'sea-marina-yachts']
 
 /** Title words that narrow a scene to the exact activity: [scene, pattern, photos]. */
 const NARROW: [Scene, RegExp, string[]][] = [
@@ -199,6 +203,7 @@ export function scenePhotos(scene: Scene, title?: string | null, region: BeachRe
     const pools = TROPICAL_PHOTOS.filter((p) => JOB_PHOTOS[p])
     return swim ? pools.filter((p) => /pool/.test(p)) : pools
   }
+  if (region === 'tropical' && scene === 'cruise') return WARM_CRUISE_PHOTOS.filter((p) => JOB_PHOTOS[p])
   for (const [s, re, photos] of NARROW) if (s === scene && re.test(t)) return photos.filter((p) => JOB_PHOTOS[p])
   return (SCENE_PHOTOS[scene] ?? SCENE_PHOTOS['snow-village']).filter((p) => JOB_PHOTOS[p])
 }
@@ -211,7 +216,7 @@ export type PhotoJob = SceneInput & { id: string }
 /** The scene and default photo for a job: computed at scrape/backfill time and stored in job_post.photo. */
 export function buildPhotoPick(job: PhotoJob): StoredPhotoPick {
   const { scene, family, by, title } = classifyScene(job)
-  const region = scene === 'beach' || scene === 'sport' ? beachRegion(job) : 'med'
+  const region = scene === 'beach' || scene === 'sport' || scene === 'cruise' ? beachRegion(job) : 'med'
   const bucket = scenePhotos(scene, title, region)
   const slug = bucket.length ? bucket[hash(job.id) % bucket.length] : 'snow-village-peaks'
   return { v: PHOTO_PICK_VERSION, scene, family, slug, by }

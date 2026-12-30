@@ -342,7 +342,7 @@ model job_post {
   language                   String?
   /// What kind of season (00033): snow | mountain_summer | sea | land | on_the_road. NULL = snow.
   world                      String?              @db.VarChar(20)
-  /// When it runs (00033): winter_north | summer_north | winter_south | year_round. NULL = the winter of its hemisphere.
+  /// When it runs (00033, 00045): winter_north | summer_north | winter_south | summer_south | year_round. NULL = the winter of its hemisphere.
   season                     String?              @db.VarChar(20)
   /// Months the role runs, 1-12 (may wrap the year: 12 -> 4).
   season_start               Int?                 @db.SmallInt

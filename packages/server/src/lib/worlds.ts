@@ -12,7 +12,7 @@
 export const WORLDS = ['snow', 'mountain_summer', 'sea', 'land', 'on_the_road'] as const
 export type World = (typeof WORLDS)[number]
 
-export const SEASON_KINDS = ['winter_north', 'summer_north', 'winter_south', 'year_round'] as const
+export const SEASON_KINDS = ['winter_north', 'summer_north', 'winter_south', 'summer_south', 'year_round'] as const
 export type SeasonKind = (typeof SEASON_KINDS)[number]
 
 export function isWorld(v: unknown): v is World {
@@ -56,6 +56,7 @@ export const SEASON_MONTHS: Record<SeasonKind, [number, number] | null> = {
   winter_north: [12, 4],
   summer_north: [5, 9],
   winter_south: [6, 10],
+  summer_south: [10, 4],
   year_round: null,
 }
 

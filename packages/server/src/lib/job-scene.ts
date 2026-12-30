@@ -196,6 +196,8 @@ const PLACE_CONTEXT: [RegExp, Context][] = [
 export const EMPLOYER_CONTEXT: [RegExp, Context][] = [
   [/ (hill robinson|wilsonhalligan|wilson halligan|bluewater|ypi crew|viking recruitment) /, 'yacht'],
   [/ ritz carlton yacht collection /, 'cruise'],
+  // Ferries and small expedition ships (Australia, 30 Dec 2026): a deckhand there is not superyacht crew.
+  [/ (sealink|kelsian|spirit of tasmania|coral expeditions) /, 'cruise'],
   [/ (holland america|princess cruises|alaska tour) /, 'wilderness'],
   [/ (sunsail|the moorings|moorings|travelopia|nautilus yachting|dream yacht) /, 'sailing'],
   [/ (neilson|mark warner|peligoni|pulse hotels|tui|robinson|club med|sandals|ikos) /, 'beach'],
@@ -235,7 +237,7 @@ const R = {
 
 function snowScene(t: string, season: SeasonKind | null | undefined): Scene {
   // A ski resort's summer job (bike park, golf, lake) is a summer job.
-  if (season === 'summer_north') return R.sport.test(t) ? 'sport' : 'summer-mountain'
+  if (season === 'summer_north' || season === 'summer_south') return R.sport.test(t) ? 'sport' : 'summer-mountain'
   if (R.kitchen.test(t)) return 'kitchen'
   // Children on snow are the ski school's picture (kids' club, nursery, nanny).
   if (R.snowSchool.test(t) || / (child care|childcare|children s|kids|nanny|nannies|creche|nursery) /.test(t)) return 'snow-school'
@@ -281,7 +283,8 @@ function sceneFor(ctx: Context, t: string, season: SeasonKind | null | undefined
       if (R.sport.test(t)) return 'sport'
       if (R.kitchen.test(t)) return 'kitchen'
       // TUI / Robinson club roles are at beach resorts; reps and guides tour.
-      return / (rep|reps|representative|guide|guides|guiding|leader|excursion\w*|tour|trip|coordinator) /.test(t) ? 'tour' : 'beach'
+      // Tour drivers (Intrepid) and festival crews (Stoke Travel) are on the road too.
+      return / (rep|reps|representative|guide|guides|guiding|leader|excursion\w*|tour|trip|coordinator|driver|drivers|festival\w*) /.test(t) ? 'tour' : 'beach'
     case 'villa':
       return R.kitchen.test(t) ? 'kitchen' : 'villa'
   }
@@ -357,7 +360,7 @@ export function classifyScene(job: SceneInput): SceneResult {
   // sea world or a sea employer to count.
   if (ctx === 'yacht' && world !== 'sea' && !/ (yacht|yachts|m y|s y|stew\w*|deck ?hands?|bosun) /.test(title)) ctx = null
   // "lake"/"lodge"/"trail" and the rep words are weak: a ski resort's lodge is snow.
-  if ((ctx === 'summer' || ctx === 'tour') && world === 'snow' && job.season !== 'summer_north') ctx = null
+  if ((ctx === 'summer' || ctx === 'tour') && world === 'snow' && job.season !== 'summer_north' && job.season !== 'summer_south') ctx = null
 
   // Title words that only mean something in their own world: a wine waiter
   // at a ski hotel is not a vineyard job, a ski resort lifeguard is not a
@@ -367,14 +370,14 @@ export function classifyScene(job: SceneInput): SceneResult {
   if ((ctx === 'beach' || ctx === 'villa') && world === 'snow') ctx = null
   if (ctx === 'wilderness' && world === 'snow' && !/ (alaska|alaskan|yukon|denali) /.test(title)) ctx = null
   // A lift in the summer world is a bike park's lift.
-  const summerJob = world === 'mountain_summer' || job.season === 'summer_north'
+  const summerJob = world === 'mountain_summer' || job.season === 'summer_north' || (job.season === 'summer_south' && world === 'snow')
   if (ctx === 'snow' && summerJob && !/ (ski|skis|skiing|snow\w*|chalet|chalets|winter) /.test(title)) ctx = 'summer'
 
   if (!ctx && job.description) {
     const d = descriptionContext(job.description)
     // The description can move a job only within settings its world allows:
     // a ski resort's listing mentions lodges, stock rooms and lakes.
-    if (d && DESC_ALLOWED[job.season === 'summer_north' && world === 'snow' ? 'mountain_summer' : world].includes(d)) {
+    if (d && DESC_ALLOWED[(job.season === 'summer_north' || job.season === 'summer_south') && world === 'snow' ? 'mountain_summer' : world].includes(d)) {
       ctx = d
       by = 'description'
     }
@@ -383,7 +386,7 @@ export function classifyScene(job: SceneInput): SceneResult {
   // An employer that only works in one setting beats a vague description
   // (Hill Robinson's estates still say "estate" in the title), and Alaska's
   // tour operator beats the generic "driver guide" / "lodge" title words.
-  if (emp && (by !== 'title' || (emp === 'wilderness' && ctx !== 'cruise') || ctx === 'summer')) {
+  if (emp && (by !== 'title' || (emp === 'wilderness' && ctx !== 'cruise') || ctx === 'summer' || (emp === 'cruise' && ctx === 'yacht'))) {
     ctx = emp
     by = 'employer'
   }

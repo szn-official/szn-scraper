@@ -553,7 +553,7 @@ const OWN_SOURCES: SourceConfig[] = [
     id: 'vinarchy', displayName: 'Vinarchy (Hardys, Jacob\'s Creek)', kind: 'successfactors-feed', scope: 'seasonal-mixed',
     company: 'Vinarchy', website: 'https://www.vinarchy.com',
     feedUrl: 'https://careers.vinarchy.com/sitemap.xml', careersUrl: 'https://careers.vinarchy.com/go/Seasonal-jobs/1090400/',
-    world: 'land', season: 'winter_south', months: [2, 5], defaultCountry: 'Australia',
+    world: 'land', season: 'summer_south', months: [2, 5], defaultCountry: 'Australia',
   },
   {
     id: 'aaco', displayName: 'Australian Agricultural Company (AACo)', kind: 'workday', scope: 'seasonal-mixed',
@@ -564,7 +564,7 @@ const OWN_SOURCES: SourceConfig[] = [
   {
     id: 'tg-global', displayName: 'T&G Global', kind: 'teamtailor', scope: 'seasonal-mixed',
     company: 'T&G Global', website: 'https://www.tandg.global', host: 'jobs.tandgcareers.co.nz',
-    world: 'land', season: 'winter_south', months: [2, 5], defaultCountry: 'New Zealand',
+    world: 'land', season: 'summer_south', months: [2, 5], defaultCountry: 'New Zealand',
   },
   {
     id: 'mulgowie', displayName: 'Mulgowie Farming Company', kind: 'manatal', scope: 'seasonal-mixed',
@@ -575,7 +575,7 @@ const OWN_SOURCES: SourceConfig[] = [
     // Apple harvest and packhouse (two public Greenhouse boards; the internal one is skipped)
     id: 'mr-apple', displayName: 'Mr Apple', kind: 'greenhouse', scope: 'seasonal-mixed',
     company: 'Mr Apple', website: 'https://www.mrapple.com', boards: ['mrapple', 'mrapplecareers'],
-    world: 'land', season: 'winter_south', months: [2, 6], defaultCountry: 'New Zealand',
+    world: 'land', season: 'summer_south', months: [2, 6], defaultCountry: 'New Zealand',
   },
   {
     // ReadyTech job RSS (summaries) -> job pages (plain HTML)
@@ -583,14 +583,14 @@ const OWN_SOURCES: SourceConfig[] = [
     company: 'Costa Group', website: 'https://costagroup.com.au', careersUrl: 'https://costagroup.currentjobs.co/Job',
     listUrls: ['https://costagroup.currentjobs.co/Job/Rss'],
     linkPattern: 'costagroup\\.currentjobs\\.co/Job/[^/]+/[^/]+/\\d+$', titleFrom: 'page', locationLabel: true, maxJobs: 30,
-    world: 'land', season: 'winter_south', months: [12, 4], defaultCountry: 'Australia',
+    world: 'land', season: 'summer_south', months: [12, 4], defaultCountry: 'Australia',
   },
   {
     id: 'seeka', displayName: 'Seeka (kiwifruit)', kind: 'pages', scope: 'seasonal-mixed',
     company: 'Seeka', website: 'https://www.seeka.co.nz', careersUrl: 'https://seeka.careercentre.net.nz/Job',
     listUrls: ['https://seeka.careercentre.net.nz/Job/Rss'],
     linkPattern: 'seeka\\.careercentre\\.net\\.nz/Job/[^/]+/[^/]+/\\d+$', titleFrom: 'page', locationLabel: true, maxJobs: 30,
-    world: 'land', season: 'winter_south', months: [3, 6], defaultCountry: 'New Zealand',
+    world: 'land', season: 'summer_south', months: [3, 6], defaultCountry: 'New Zealand',
   },
   // On the road (reps, hostels)
   {
@@ -821,8 +821,9 @@ export const EU_ATS_SOURCES: SourceConfig[] = [
  * particularly look at Australia", then "also hostels" and "yacht weeks etc".
  * Employers' own careers feeds and ATS boards only (no Seek, Indeed or harvest
  * boards); each was checked that day: robots.txt allows it, no login, no bot
- * wall. Southern-hemisphere jobs are season kind winter_south (the model has
- * no southern summer); `months` gives the real hiring window.
+ * wall. Southern-hemisphere summer work is season kind summer_south (00045,
+ * Oct–Apr); cattle stations keep winter_south (their Mar–Nov dry season);
+ * `months` gives the real hiring window.
  */
 const READYTECH = (host: string) => ({
   careersUrl: `https://${host}/Job`,
@@ -843,14 +844,14 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     id: 'hamilton-island', displayName: 'Hamilton Island', kind: 'taleo-tbe', scope: 'seasonal-employer',
     company: 'Hamilton Island', website: 'https://www.hamiltonisland.com.au',
     host: 'phh.tbe.taleo.net', path: 'phh04', org: 'HAMILTONISLAND', cws: 42,
-    world: 'sea', season: 'winter_south', defaultCountry: 'Australia',
+    world: 'sea', season: 'summer_south', defaultCountry: 'Australia',
   },
   {
     // Small expedition ships (Kimberley, reef, Tasmania): deck, engine, hotel and galley crew on rotation.
     id: 'coral-expeditions', displayName: 'Coral Expeditions', kind: 'smartrecruiters', scope: 'seasonal-employer',
     company: 'Coral Expeditions', website: 'https://www.coralexpeditions.com', companyId: NRMA_GROUP,
     departmentPattern: '^(coral crew|marine crew)$', sourceSite: 'careers.smartrecruiters.com/mynrma/coral',
-    world: 'sea', season: 'winter_south', defaultCountry: 'Australia',
+    world: 'sea', season: 'summer_south', defaultCountry: 'Australia',
   },
   {
     // Kelsian / SeaLink (K'gari, Magnetic and Stradbroke ferries, Captain Cook Cruises, Gladstone barges) on
@@ -860,7 +861,7 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     careersUrl: 'https://kelsian.expr3ss.com/homeModern', listUrls: ['https://kelsian.expr3ss.com/homeModern'],
     linkPattern: '^https://kelsian\\.expr3ss\\.com/jobDetailsModern\\?selectJob=\\d+&ppt=[0-9a-f]+&modern=1$', maxJobs: 40,
     linkTextPattern: KELSIAN_MARINE, titlePattern: KELSIAN_MARINE,
-    world: 'sea', season: 'winter_south', defaultCountry: 'Australia',
+    world: 'sea', season: 'summer_south', defaultCountry: 'Australia',
   },
   {
     // Bass Strait ferries (Devonport, Geelong): casual port and onboard roles.
@@ -869,7 +870,7 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     careersUrl: 'https://www.spiritoftasmania.com.au/company-information/spirit-of-tasmania-careers/current-vacancies',
     listUrls: ['https://www.spiritoftasmania.com.au/company-information/spirit-of-tasmania-careers/current-vacancies'],
     linkPattern: 'spiritoftasmania\\.com\\.au/jobs/[a-z0-9-]+/?$', titleFrom: 'page', maxJobs: 20, locationText: 'Devonport, TAS, Australia',
-    world: 'sea', season: 'winter_south', defaultCountry: 'Australia',
+    world: 'sea', season: 'summer_south', defaultCountry: 'Australia',
   },
   // ── Outback and island resorts, holiday parks (on the road) ───────────
   {
@@ -879,12 +880,12 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     company: 'NRMA Parks and Resorts', website: 'https://www.nrmaparksandresorts.com.au', companyId: NRMA_GROUP,
     excludeDepartment: '(coral crew|marine crew|vehicle detailer|driver training|customer experience|customer service|customer sales|roadside|project management|sixt|washbay|operations leaders|finance)',
     excludeLocation: '(airport|sydney olympic park|mascot|hendra)',
-    world: 'on_the_road', season: 'winter_south', months: [10, 4], defaultCountry: 'Australia',
+    world: 'on_the_road', season: 'summer_south', months: [10, 4], defaultCountry: 'Australia',
   },
   {
     id: 'reflections-holiday-parks', displayName: 'Reflections Holiday Parks', kind: 'pages', scope: 'seasonal-mixed',
     company: 'Reflections Holiday Parks', website: 'https://reflectionsholidays.com.au', ...READYTECH('reflectionsholidayparks.currentjobs.co'), maxJobs: 30,
-    world: 'on_the_road', season: 'winter_south', months: [10, 4], defaultCountry: 'Australia',
+    world: 'on_the_road', season: 'summer_south', months: [10, 4], defaultCountry: 'Australia',
   },
   {
     // Saffire Freycinet (Coles Bay, Tasmania): Federal Group's own careers board, tourism lodge list.
@@ -894,14 +895,14 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     careersUrl: 'https://www.federalhospitalitycareers.com.au/jobs/search/saffire-freycinet',
     listUrls: ['https://www.federalhospitalitycareers.com.au/jobs/search/saffire-freycinet'],
     linkPattern: '^https://www\\.federalhospitalitycareers\\.com\\.au/jobs/(?!search)[a-z0-9-]+$', maxJobs: 20, locationText: 'Coles Bay, TAS, Australia',
-    world: 'on_the_road', season: 'winter_south', defaultCountry: 'Australia',
+    world: 'on_the_road', season: 'summer_south', defaultCountry: 'Australia',
   },
   // ── Farms, vineyards and cattle stations (land) ──────────────────────
   {
     // Berry farms (Tully, Tasmania, Victoria): ReadyTech board. Office roles drop.
     id: 'driscolls-australia', displayName: 'Driscoll\'s Australia', kind: 'pages', scope: 'seasonal-mixed',
     company: 'Driscoll\'s Australia', website: 'https://www.driscolls.com.au', ...READYTECH('driscolls.currentjobs.co'), maxJobs: 30,
-    world: 'land', season: 'winter_south', months: [10, 5], defaultCountry: 'Australia',
+    world: 'land', season: 'summer_south', months: [10, 5], defaultCountry: 'Australia',
   },
   {
     // Stanbroke's cattle stations (ApplyNow "properties" portal; JobPosting JSON-LD on job pages): station hands,
@@ -921,7 +922,7 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     careersUrl: 'https://careers.casellafamilybrands.com/jobs/search',
     listUrls: ['https://careers.casellafamilybrands.com/sitemap.xml'],
     linkPattern: '^https://careers\\.casellafamilybrands\\.com/jobs/(?!search)[a-z0-9-]+$', maxJobs: 20,
-    world: 'land', season: 'winter_south', months: [2, 5], defaultCountry: 'Australia',
+    world: 'land', season: 'summer_south', months: [2, 5], defaultCountry: 'Australia',
   },
   // ── Tour leaders and youth travel (on the road) ──────────────────────
   {
