@@ -90,19 +90,19 @@ export function facebookMarkdown(r: FacebookReport): string {
   const dropped = Object.entries(r.dropped).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'
   return [
     '## Facebook groups',
-    `${r.status}${r.note ? ` (${r.note})` : ''}. Read ${r.read} posts since ${r.since ?? '-'}; stored ${r.stored} pending for review, ${r.duplicates} cross-posts, ${r.known} already held; dropped: ${dropped}. Expired ${r.expired} published job(s).`,
+    `${r.status}${r.note ? ` (${r.note})` : ''}. Read ${r.read} posts since ${r.since ?? '-'}; stored ${r.stored} pending for review, ${r.duplicates} cross-posts, ${r.known} already held; dropped: ${dropped}. Expired ${r.expired} published job(s); closed ${r.closed ?? 0} as filled (re-read ${r.rechecked ?? 0} published post(s))${r.closedJobs?.length ? `: ${r.closedJobs.map(c => `${c.job_id} "${c.phrase}" (${c.source})`).join('; ')}` : ''}.`,
     `Apify run ${r.apifyRunId ?? '-'}, cost $${(r.costUsd ?? 0).toFixed(3)}, month so far $${(r.monthUsedUsd ?? 0).toFixed(2)} before this run.${r.errors.length ? ` Errors: ${r.errors.slice(0, 3).join('; ')}` : ''}`,
     '',
   ].join('\n')
 }
 
 async function saveFacebookRun(db: PrismaClient, r: FacebookReport, startedAt: string, triggeredBy: string) {
-  if (r.status === 'skipped' && !r.expired) return
+  if (r.status === 'skipped' && !r.expired && !r.closed) return
   try {
     await db.$executeRaw`
       INSERT INTO sznapp.scraper_run (source_id, source_name, status, started_at, finished_at, jobs_found, jobs_relevant, jobs_created, jobs_updated, jobs_archived, jobs_reactivated, errors, triggered_by)
-      VALUES (${FB_SOURCE_ID}, 'Facebook groups (review queue)', ${r.status === 'skipped' ? 'success' : r.status}, ${startedAt}::timestamptz, now(), ${r.read}, ${r.stored}, 0, 0, ${r.expired}, 0,
-              ${JSON.stringify({ errors: r.errors.slice(0, 20), skipped: r.dropped, apify_run: r.apifyRunId ?? null, cost_usd: r.costUsd ?? null, month_used_usd: r.monthUsedUsd ?? null, since: r.since ?? null, duplicates: r.duplicates, note: r.note ?? null })}::jsonb, ${triggeredBy})`
+      VALUES (${FB_SOURCE_ID}, 'Facebook groups (review queue)', ${r.status === 'skipped' ? 'success' : r.status}, ${startedAt}::timestamptz, now(), ${r.read}, ${r.stored}, 0, 0, ${r.expired + (r.closed ?? 0)}, 0,
+              ${JSON.stringify({ errors: r.errors.slice(0, 20), skipped: r.dropped, apify_run: r.apifyRunId ?? null, cost_usd: r.costUsd ?? null, month_used_usd: r.monthUsedUsd ?? null, since: r.since ?? null, duplicates: r.duplicates, expired: r.expired, closed_filled: r.closedJobs ?? [], rechecked: r.rechecked ?? 0, note: r.note ?? null })}::jsonb, ${triggeredBy})`
   } catch (err) {
     console.warn(`could not record facebook scraper_run (${err instanceof Error ? err.message : err})`)
   }

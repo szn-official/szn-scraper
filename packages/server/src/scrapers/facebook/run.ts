@@ -7,17 +7,22 @@
  *
  * Every run also takes down published Facebook jobs whose time is up
  * (meta.facebook.expires_at: FB_JOB_DAYS after the post, or the post's own
- * deadline/start date, set by the reviewer).
+ * deadline/start date, set by the reviewer), and, when it reads a published
+ * post again, takes its job down early if the post now says it is filled
+ * (filled.ts; closeFilledJobs below; `fb-review.ts reopen` undoes it).
  *
  * Spend: one Apify run per scraper run, capped by maxTotalChargeUsd
  * (FB_RUN_MAX_USD, Apify enforces it), and skipped entirely once the Apify
  * month has used FB_MONTH_CAP_USD (read from the API first). Only posts newer
  * than the last successful run (less a 12 h overlap) are read, and only the
- * fields we keep are downloaded (no author, comments or reactions).
+ * fields we keep are downloaded (no author or reactions). Comments are read
+ * only for posts that are already published jobs, only their text is used
+ * (for the filled check) and none of it is stored.
  */
 import { createHash } from 'node:crypto'
 import type { PrismaClient } from '@szn/database'
 import { FACEBOOK_GROUPS, FB_ACTOR, FB_MONTH_CAP_USD, FB_PER_GROUP, FB_RUN_MAX_USD } from './groups.js'
+import { findFilled, type FilledMatch } from './filled.js'
 import { canonicalPostUrl, foldPostText, preScore } from './heuristic.js'
 
 export const FB_SOURCE_ID = 'facebook-groups'
@@ -36,6 +41,11 @@ export interface FacebookReport {
   known: number
   dropped: Record<string, number>
   expired: number
+  /** Published Facebook jobs taken down because their re-read post says filled. */
+  closed: number
+  closedJobs?: { job_id: string; candidate_id: string; phrase: string; source: FilledMatch['source']; rule: string }[]
+  /** Re-read posts of published jobs checked for a filled marker. */
+  rechecked?: number
   errors: string[]
   durationMs: number
 }
@@ -47,6 +57,8 @@ interface ApifyItem {
   groupTitle?: string
   facebookUrl?: string
   inputUrl?: string
+  /** Only read for published posts (filled check); never stored. */
+  topComments?: { text?: string | null }[] | null
 }
 
 const API = 'https://api.apify.com/v2'
@@ -84,12 +96,12 @@ export async function runFacebookGroups(
   const start = Date.now()
   const now = opts.now ?? new Date()
   const log = (m: string) => opts.log?.(`[${FB_SOURCE_ID}] ${m}`)
-  const r: FacebookReport = { status: 'success', read: 0, stored: 0, duplicates: 0, known: 0, dropped: {}, expired: 0, errors: [], durationMs: 0 }
+  const r: FacebookReport = { status: 'success', read: 0, stored: 0, duplicates: 0, known: 0, dropped: {}, expired: 0, closed: 0, errors: [], durationMs: 0 }
   const done = (status?: FacebookReport['status'], note?: string) => {
     if (status) r.status = status
     if (note) { r.note = note; log(note) }
     r.durationMs = Date.now() - start
-    log(`${r.status}: read ${r.read}, stored ${r.stored} pending, duplicates ${r.duplicates}, already held ${r.known}, dropped ${Object.values(r.dropped).reduce((a, b) => a + b, 0)}, expired ${r.expired}${r.costUsd !== undefined ? `, cost $${r.costUsd.toFixed(3)}` : ''}`)
+    log(`${r.status}: read ${r.read}, stored ${r.stored} pending, duplicates ${r.duplicates}, already held ${r.known}, dropped ${Object.values(r.dropped).reduce((a, b) => a + b, 0)}, expired ${r.expired}, closed as filled ${r.closed}${r.costUsd !== undefined ? `, cost $${r.costUsd.toFixed(3)}` : ''}`)
     return r
   }
   try {
@@ -140,6 +152,19 @@ export async function runFacebookGroups(
     r.read = items.length
     const stored = await storeCandidates(db, items, r, { dryRun: opts.dryRun, runId: run.data.id, now })
     r.stored = stored
+    // Posts we already published, read again: filled now? Their comments are fetched one by one, only for these.
+    try {
+      await closeFilledJobs(db, items, r, {
+        dryRun: opts.dryRun, now, log,
+        comments: async i => {
+          const one = await apify<ApifyItem[]>(opts.token, `/datasets/${state.defaultDatasetId}/items?clean=1&offset=${i}&limit=1&fields=url,topComments`)
+          if (canonicalPostUrl(one[0]?.url) !== canonicalPostUrl(items[i]?.url)) return []
+          return (one[0]?.topComments ?? []).map(c => c?.text ?? '').filter(Boolean).slice(0, 30)
+        },
+      })
+    } catch (err) {
+      r.errors.push(`filled check: ${err instanceof Error ? err.message : String(err)}`)
+    }
     return done(r.errors.length ? 'partial' : 'success')
   } catch (err) {
     r.errors.push(err instanceof Error ? err.message : String(err))
@@ -202,4 +227,73 @@ export async function storeCandidates(
 export function canonicalGroupUrl(url: string): string {
   const m = /facebook\.com\/groups\/([^/?#]+)/i.exec(url)
   return m ? `https://www.facebook.com/groups/${m[1]}` : url.slice(0, 300)
+}
+
+interface PublishedRow { candidate_id: string; job_id: string; post_url: string; text: string; reason: string | null }
+
+/**
+ * Published Facebook jobs whose post, read again in this batch, now says the
+ * job is filled (findFilled): archived like an expired one (status
+ * 'archived'), with meta.filled = true and meta.facebook.closed_reason =
+ * 'filled', closed_phrase, closed_source, closed_rule, closed_at and
+ * closed_prev (what to put back); the candidate's reason becomes
+ * 'filled: "<phrase>"' (it stays 'published'). Undo: `fb-review.ts reopen
+ * <job id>`, which also sets meta.facebook.filled_check = 'off' so the job is
+ * never closed this way again. Returns how many jobs were closed.
+ */
+export async function closeFilledJobs(
+  db: PrismaClient | null,
+  items: ApifyItem[],
+  r: Pick<FacebookReport, 'closed' | 'closedJobs' | 'rechecked'>,
+  opts: { dryRun?: boolean; now?: Date; log?: (m: string) => void; comments?: (index: number) => Promise<string[]>; published?: PublishedRow[] } = {},
+): Promise<number> {
+  const at = (opts.now ?? new Date()).toISOString()
+  const index = new Map<string, number>()
+  items.forEach((it, i) => { const u = canonicalPostUrl(it.url); if (u && !index.has(u)) index.set(u, i) })
+  if (!index.size) return 0
+  const rows = opts.published ?? (db ? await db.$queryRaw<PublishedRow[]>`
+    SELECT c.id::text AS candidate_id, c.job_post_id AS job_id, c.post_url, c.text, c.reason
+    FROM sznapp.fb_post_candidate c JOIN sznapp.job_post j ON j.id = c.job_post_id
+    WHERE c.status = 'published' AND c.post_url = ANY(${[...index.keys()]}::text[])
+      AND j.status = 'active' AND j.source_site = ${FB_SOURCE_SITE}
+      AND coalesce(j.meta #>> '{facebook,filled_check}', 'on') <> 'off'` : [])
+  r.rechecked = (r.rechecked ?? 0) + rows.length
+  let closed = 0
+  for (const row of rows) {
+    const i = index.get(row.post_url)
+    if (i === undefined) continue
+    const it = items[i]
+    let comments = (it.topComments ?? []).map(c => c?.text ?? '')
+    if (!comments.length && opts.comments) {
+      try { comments = await opts.comments(i) } catch (err) { opts.log?.(`comments of ${row.post_url} not read: ${err instanceof Error ? err.message : err}`) }
+    }
+    // Same cut as when it was stored, so a long post's tail never reads as new wording.
+    const hit = findFilled({ storedText: row.text, text: (it.text ?? '').replace(/\u0000/g, '').trim().slice(0, 6000), comments })
+    if (!hit) continue
+    opts.log?.(`filled: job ${row.job_id} (${hit.source}, ${hit.rule}: "${hit.phrase}")${opts.dryRun || !db ? ' [dry run]' : ''}`)
+    if (db && !opts.dryRun) {
+      const res = await db.$queryRaw<{ jobs: number; cands: number }[]>`
+        WITH j AS (
+          UPDATE sznapp.job_post
+          SET status = 'archived', updated_at = now(),
+              meta = jsonb_set(coalesce(meta, '{}'::jsonb) || '{"filled": true}'::jsonb, '{facebook}',
+                coalesce(meta -> 'facebook', '{}'::jsonb) || jsonb_build_object(
+                  'closed_reason', 'filled', 'closed_phrase', ${hit.phrase}::text, 'closed_source', ${hit.source}::text,
+                  'closed_rule', ${hit.rule}::text, 'closed_at', ${at}::text, 'closed_by', 'scraper',
+                  'closed_prev', jsonb_build_object('status', status, 'filled', coalesce(meta -> 'filled', 'false'::jsonb), 'candidate_reason', ${row.reason}::text)))
+          WHERE id = ${row.job_id} AND status = 'active' AND source_site = ${FB_SOURCE_SITE}
+            AND coalesce(meta #>> '{facebook,filled_check}', 'on') <> 'off'
+          RETURNING id),
+        c AS (
+          UPDATE sznapp.fb_post_candidate SET reason = ${`filled: "${hit.phrase}"`.slice(0, 300)}
+          WHERE id::text = ${row.candidate_id} AND status = 'published' AND EXISTS (SELECT 1 FROM j)
+          RETURNING id)
+        SELECT (SELECT count(*) FROM j)::int AS jobs, (SELECT count(*) FROM c)::int AS cands`
+      if (!res[0]?.jobs) continue
+    }
+    closed++
+    ;(r.closedJobs ??= []).push({ job_id: row.job_id, candidate_id: row.candidate_id, phrase: hit.phrase, source: hit.source, rule: hit.rule })
+  }
+  r.closed += closed
+  return closed
 }
