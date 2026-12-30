@@ -15,6 +15,9 @@ packages/server/src/scrapers/db.ts
 packages/server/src/scrapers/description-clean-backfill.ts
 packages/server/src/scrapers/enrich.ts
 packages/server/src/scrapers/eu-employers.ts
+packages/server/src/scrapers/facebook/groups.ts
+packages/server/src/scrapers/facebook/heuristic.ts
+packages/server/src/scrapers/facebook/run.ts
 packages/server/src/scrapers/index.ts
 packages/server/src/scrapers/lib/classify.ts
 packages/server/src/scrapers/lib/clean.ts

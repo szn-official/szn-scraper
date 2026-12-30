@@ -22,6 +22,10 @@
  * (photo-backfill.ts); --no-photos skips that, --photos-only runs just that,
  * --photos-dry reports without writing, --photos-snapshot file.jsonl saves
  * each row's current photo first (undo).
+ * Facebook groups (facebook/run.ts, needs APIFY_TOKEN): after the employer
+ * sources, new posts of the groups in facebook/groups.ts are stored as
+ * pending candidates for review (scripts/fb-review.mjs); --no-facebook
+ * skips that, --facebook-only (or --source facebook-groups) runs just that.
  * --dry-run fetches and normalises only: no database connection at all.
  * Exit code 1 when every selected source errored.
  */
@@ -33,6 +37,7 @@ import { backfillPerks, perksMarkdown, type PerksReport } from './perks-backfill
 import { backfillDescriptions, descriptionsMarkdown, type DescriptionReport } from './description-clean-backfill.js'
 import { backfillPhotos, photosMarkdown, type PhotoReport } from './photo-backfill.js'
 import type { ScrapeReport, ScrapedJob } from './types.js'
+import { FB_SOURCE_ID, runFacebookGroups, type FacebookReport } from './facebook/run.js'
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`)
@@ -80,9 +85,37 @@ async function saveRun(db: PrismaClient, report: ScrapeReport) {
   }
 }
 
+/** Markdown summary of the Facebook groups step. */
+export function facebookMarkdown(r: FacebookReport): string {
+  const dropped = Object.entries(r.dropped).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'
+  return [
+    '## Facebook groups',
+    `${r.status}${r.note ? ` (${r.note})` : ''}. Read ${r.read} posts since ${r.since ?? '-'}; stored ${r.stored} pending for review, ${r.duplicates} cross-posts, ${r.known} already held; dropped: ${dropped}. Expired ${r.expired} published job(s).`,
+    `Apify run ${r.apifyRunId ?? '-'}, cost $${(r.costUsd ?? 0).toFixed(3)}, month so far $${(r.monthUsedUsd ?? 0).toFixed(2)} before this run.${r.errors.length ? ` Errors: ${r.errors.slice(0, 3).join('; ')}` : ''}`,
+    '',
+  ].join('\n')
+}
+
+async function saveFacebookRun(db: PrismaClient, r: FacebookReport, startedAt: string, triggeredBy: string) {
+  if (r.status === 'skipped' && !r.expired) return
+  try {
+    await db.$executeRaw`
+      INSERT INTO sznapp.scraper_run (source_id, source_name, status, started_at, finished_at, jobs_found, jobs_relevant, jobs_created, jobs_updated, jobs_archived, jobs_reactivated, errors, triggered_by)
+      VALUES (${FB_SOURCE_ID}, 'Facebook groups (review queue)', ${r.status === 'skipped' ? 'success' : r.status}, ${startedAt}::timestamptz, now(), ${r.read}, ${r.stored}, 0, 0, ${r.expired}, 0,
+              ${JSON.stringify({ errors: r.errors.slice(0, 20), skipped: r.dropped, apify_run: r.apifyRunId ?? null, cost_usd: r.costUsd ?? null, month_used_usd: r.monthUsedUsd ?? null, since: r.since ?? null, duplicates: r.duplicates, note: r.note ?? null })}::jsonb, ${triggeredBy})`
+  } catch (err) {
+    console.warn(`could not record facebook scraper_run (${err instanceof Error ? err.message : err})`)
+  }
+}
+
 async function main() {
   const dryRun = has('dry-run')
-  const ids = arg('source')?.split(',').map(s => s.trim()).filter(Boolean)
+  const allIds = arg('source')?.split(',').map(s => s.trim()).filter(Boolean)
+  // facebook-groups is not an employer source: it runs after them (or alone).
+  const facebookAsked = !!allIds?.includes(FB_SOURCE_ID)
+  const ids = allIds?.filter(id => id !== FB_SOURCE_ID)
+  const facebookOnly = has('facebook-only') || (facebookAsked && !ids?.length)
+  const runFacebook = !has('no-facebook') && (facebookOnly || facebookAsked || !allIds?.length)
   const sampleN = Number(arg('sample') ?? 0)
   const samples: ScrapedJob[] = []
   const valid = new Set(getAllScrapers().map(s => s.id))
@@ -157,6 +190,26 @@ async function main() {
     await db.$disconnect()
     return
   }
+  const triggeredBy = process.env.GITHUB_ACTIONS ? `github-actions:${process.env.GITHUB_EVENT_NAME ?? 'run'}` : 'cli'
+  const facebookStep = async (): Promise<FacebookReport | null> => {
+    if (!runFacebook) return null
+    const startedAt = new Date().toISOString()
+    const r = await runFacebookGroups(db, { token: process.env.APIFY_TOKEN || undefined, log: m => console.log(m), dryRun })
+    const md = facebookMarkdown(r)
+    console.log(`\n${md}`)
+    const summary = arg('summary') ?? process.env.GITHUB_STEP_SUMMARY
+    if (summary) appendFileSync(summary, md)
+    if (db) await saveFacebookRun(db, r, startedAt, triggeredBy)
+    return r
+  }
+  if (facebookOnly) {
+    const r = await facebookStep()
+    const jsonOut = arg('json')
+    if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ facebook: r }, null, 2))
+    if (db) await db.$disconnect()
+    if (r?.status === 'error') process.exit(1)
+    return
+  }
   if (enrichOnly) {
     if (!db) throw new Error('--enrich-only needs a database (not --dry-run)')
     const r = await runEnrich()
@@ -165,7 +218,7 @@ async function main() {
     await db.$disconnect()
     return
   }
-  const report = await runScrapers(db, ids?.length ? ids : 'all', process.env.GITHUB_ACTIONS ? `github-actions:${process.env.GITHUB_EVENT_NAME ?? 'run'}` : 'cli', {
+  const report = await runScrapers(db, ids?.length ? ids : 'all', triggeredBy, {
     dryRun,
     detailBudget: arg('detail-budget') !== undefined ? Number(arg('detail-budget')) : undefined,
     log: m => console.log(m),
@@ -176,6 +229,8 @@ async function main() {
   console.log(`\n${md}`)
   const summary = arg('summary') ?? process.env.GITHUB_STEP_SUMMARY
   if (summary) appendFileSync(summary, md)
+  let facebook: FacebookReport | null = null
+  try { facebook = await facebookStep() } catch (err) { console.warn(`facebook groups skipped: ${err instanceof Error ? err.message : err}`) }
   let perks: PerksReport | null = null
   if (db) {
     try { perks = await runPerks() } catch (err) { console.warn(`perks skipped: ${err instanceof Error ? err.message : err}`) }
@@ -193,7 +248,7 @@ async function main() {
     try { enrichment = await runEnrich() } catch (err) { console.warn(`enrichment skipped: ${err instanceof Error ? err.message : err}`) }
   }
   const jsonOut = arg('json')
-  if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ report, samples, perks, descriptions, photos, enrichment }, null, 2))
+  if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ report, facebook, samples, perks, descriptions, photos, enrichment }, null, 2))
 
   if (db) {
     await saveRun(db, report)
