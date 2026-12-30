@@ -9,6 +9,10 @@ name: Job scraper
 #   SUPABASE_DB_PASSWORD   database password (session pooler)
 #   SUPABASE_ACCESS_TOKEN  Supabase management token; only used to read the
 #                          service key for logo self-hosting (optional)
+#   APIFY_TOKEN            Apify API token for the Facebook groups source
+#                          (optional; without it that source is skipped).
+#                          Spend is capped per run and per month in code
+#                          (packages/server/src/scrapers/facebook/groups.ts).
 # Nothing secret is ever printed; the service key is masked.
 
 on:
@@ -57,6 +61,11 @@ on:
         description: "Max companies to read in this run (blank = 120)"
         required: false
         default: ""
+      facebook:
+        description: "Facebook groups source: run (default), only (just it), or skip"
+        type: choice
+        options: ["run", "only", "skip"]
+        default: "run"
 
 permissions:
   contents: read
@@ -106,6 +115,8 @@ jobs:
           DESC_ONLY: ${{ github.event.inputs.descriptions_only }}
           DESC_ALL: ${{ github.event.inputs.descriptions_all }}
           DESC_DRY: ${{ github.event.inputs.descriptions_dry }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          FACEBOOK: ${{ github.event.inputs.facebook }}
         run: |
           set -euo pipefail
           if [ -z "${PW:-}" ]; then echo "::error::SUPABASE_DB_PASSWORD secret is not set"; exit 1; fi
@@ -132,6 +143,8 @@ jobs:
           if [ "${DESC_ONLY:-false}" = "true" ]; then ARGS+=(--descriptions-only); fi
           if [ "${DESC_ALL:-false}" = "true" ]; then ARGS+=(--descriptions-all); fi
           if [ "${DESC_DRY:-false}" = "true" ]; then ARGS+=(--descriptions-dry); fi
+          case "${FACEBOOK:-run}" in only) ARGS+=(--facebook-only);; skip) ARGS+=(--no-facebook);; esac
+          if [ -n "${APIFY_TOKEN:-}" ]; then echo "::add-mask::$APIFY_TOKEN"; fi
           # The Prisma client is generated for workerd (it imports its query
           # compiler as `*.wasm?module`); the hooks make that load under Node.
           npx tsx --import ./scripts/register-wasm.mjs src/scrapers/cli.ts "${ARGS[@]}"
