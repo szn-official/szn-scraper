@@ -42,6 +42,12 @@ interface Base {
   expireWhenEmpty?: boolean
   /** Jobs go to this existing (employer-owned) company profile; see ScraperPlugin.companyProfileId. */
   companyProfileId?: string
+  /** Regex (case-insensitive): keep only postings whose department matches (one brand of a group feed). */
+  departmentPattern?: string
+  /** Regex (case-insensitive): skip postings whose department matches (a group's car-rental or office teams). */
+  excludeDepartment?: string
+  /** Regex (case-insensitive): keep only postings whose title matches (a transport group's marine roles). */
+  titlePattern?: string
 }
 
 export type SourceConfig =
@@ -61,6 +67,7 @@ export type SourceConfig =
   | (Base & { kind: 'greenhouse'; boards: string[] })
   | (Base & { kind: 'cvmanager'; companyId: string; careersUrl: string; seasonalOnly?: boolean })
   | (Base & { kind: 'belleville' })
+  | (Base & { kind: 'taleo-tbe'; host: string; path: string; org: string; cws: number })
 
 /** Club Med ads placed in its mountain resorts (page HTML; the site footer also says "French Alps", so the ad's own field is matched). */
 const CLUB_MED_ALPS = 'Job location:\\s*(</b>)?\\s*(Resorts? in the )?(French|Swiss|Italian) Alps|Job location:\\s*(</b>)?\\s*Club Med (Serre|Les Arcs|Arcs|La Plagne|Tignes|Val Thorens|Alpe|Les Deux Alpes|Les 2 Alpes|Peisey|Valmorel|La Rosi|Grand Massif|Samo|Saint-Moritz|St\\.? Moritz|Pragelato|Sestriere)'
@@ -808,4 +815,171 @@ export const EU_ATS_SOURCES: SourceConfig[] = [
   // EU_ATS_SOURCES_END
 ]
 
-export const SOURCES: SourceConfig[] = [...OWN_SOURCES, ...DIRECTORY_SOURCES, ...EMPLOYER_SOURCES, ...DESTINATION_BOARDS, ...EU_ATS_SOURCES]
+/**
+ * Australia beyond snow, hostels and sailing / youth-travel crews (30 Dec
+ * 2026, work/au/section.md). George: "find more companies outside of skiing,
+ * particularly look at Australia", then "also hostels" and "yacht weeks etc".
+ * Employers' own careers feeds and ATS boards only (no Seek, Indeed or harvest
+ * boards); each was checked that day: robots.txt allows it, no login, no bot
+ * wall. Southern-hemisphere jobs are season kind winter_south (the model has
+ * no southern summer); `months` gives the real hiring window.
+ */
+const READYTECH = (host: string) => ({
+  careersUrl: `https://${host}/Job`,
+  // ReadyTech (currentjobs.co) job RSS -> plain job pages with a Location field (as Costa Group)
+  listUrls: [`https://${host}/Job/Rss`],
+  linkPattern: `${host.replace(/\./g, '\\.')}/[Jj]ob/[^/]+/[^/]+/\\d+$`,
+  titleFrom: 'page' as const, locationLabel: true,
+})
+/** Kelsian's marine roles (its board is mostly bus depots). */
+const KELSIAN_MARINE = '\\b(deck ?hand|cruise attendant|vessel|master|mate|marine|coxswain|ferry|med ?[12]|passenger service)\\b'
+const NRMA_GROUP = 'mynrma' // My NRMA's SmartRecruiters board: parks & resorts, Coral Expeditions, SIXT, driving school
+
+export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
+  // AUSTRALIA_TRAVEL_SOURCES_START
+  // ── Islands, reef and expedition ships (sea) ──────────────────────────
+  {
+    // Whitsundays island resort (qualia, Beach Club, Yacht Club, marina, ferries): staff village on the island.
+    id: 'hamilton-island', displayName: 'Hamilton Island', kind: 'taleo-tbe', scope: 'seasonal-employer',
+    company: 'Hamilton Island', website: 'https://www.hamiltonisland.com.au',
+    host: 'phh.tbe.taleo.net', path: 'phh04', org: 'HAMILTONISLAND', cws: 42,
+    world: 'sea', season: 'winter_south', defaultCountry: 'Australia',
+  },
+  {
+    // Small expedition ships (Kimberley, reef, Tasmania): deck, engine, hotel and galley crew on rotation.
+    id: 'coral-expeditions', displayName: 'Coral Expeditions', kind: 'smartrecruiters', scope: 'seasonal-employer',
+    company: 'Coral Expeditions', website: 'https://www.coralexpeditions.com', companyId: NRMA_GROUP,
+    departmentPattern: '^(coral crew|marine crew)$', sourceSite: 'careers.smartrecruiters.com/mynrma/coral',
+    world: 'sea', season: 'winter_south', defaultCountry: 'Australia',
+  },
+  {
+    // Kelsian / SeaLink (K'gari, Magnetic and Stradbroke ferries, Captain Cook Cruises, Gladstone barges) on
+    // Expr3ss. The board is mostly bus depots, so only marine roles are read.
+    id: 'kelsian-sealink', displayName: 'SeaLink (Kelsian marine)', kind: 'pages', scope: 'seasonal-mixed',
+    company: 'SeaLink', website: 'https://www.sealink.com.au',
+    careersUrl: 'https://kelsian.expr3ss.com/homeModern', listUrls: ['https://kelsian.expr3ss.com/homeModern'],
+    linkPattern: '^https://kelsian\\.expr3ss\\.com/jobDetailsModern\\?selectJob=\\d+&ppt=[0-9a-f]+&modern=1$', maxJobs: 40,
+    linkTextPattern: KELSIAN_MARINE, titlePattern: KELSIAN_MARINE,
+    world: 'sea', season: 'winter_south', defaultCountry: 'Australia',
+  },
+  {
+    // Bass Strait ferries (Devonport, Geelong): casual port and onboard roles.
+    id: 'spirit-of-tasmania', displayName: 'Spirit of Tasmania', kind: 'pages', scope: 'seasonal-mixed',
+    company: 'Spirit of Tasmania', website: 'https://www.spiritoftasmania.com.au',
+    careersUrl: 'https://www.spiritoftasmania.com.au/company-information/spirit-of-tasmania-careers/current-vacancies',
+    listUrls: ['https://www.spiritoftasmania.com.au/company-information/spirit-of-tasmania-careers/current-vacancies'],
+    linkPattern: 'spiritoftasmania\\.com\\.au/jobs/[a-z0-9-]+/?$', titleFrom: 'page', maxJobs: 20, locationText: 'Devonport, TAS, Australia',
+    world: 'sea', season: 'winter_south', defaultCountry: 'Australia',
+  },
+  // ── Outback and island resorts, holiday parks (on the road) ───────────
+  {
+    // NRMA Parks & Resorts (holiday parks and beach resorts, Freycinet and Cradle Mountain): the group's
+    // car-rental, driving-school, contact-centre and Coral Expeditions teams are left out.
+    id: 'nrma-parks', displayName: 'NRMA Parks and Resorts', kind: 'smartrecruiters', scope: 'seasonal-mixed',
+    company: 'NRMA Parks and Resorts', website: 'https://www.nrmaparksandresorts.com.au', companyId: NRMA_GROUP,
+    excludeDepartment: '(coral crew|marine crew|vehicle detailer|driver training|customer experience|customer service|customer sales|roadside|project management|sixt|washbay|operations leaders|finance)',
+    excludeLocation: '(airport|sydney olympic park|mascot|hendra)',
+    world: 'on_the_road', season: 'winter_south', months: [10, 4], defaultCountry: 'Australia',
+  },
+  {
+    id: 'reflections-holiday-parks', displayName: 'Reflections Holiday Parks', kind: 'pages', scope: 'seasonal-mixed',
+    company: 'Reflections Holiday Parks', website: 'https://reflectionsholidays.com.au', ...READYTECH('reflectionsholidayparks.currentjobs.co'), maxJobs: 30,
+    world: 'on_the_road', season: 'winter_south', months: [10, 4], defaultCountry: 'Australia',
+  },
+  {
+    // Saffire Freycinet (Coles Bay, Tasmania): Federal Group's own careers board, tourism lodge list.
+    // robots Crawl-delay: 5 is honoured.
+    id: 'saffire-freycinet', displayName: 'Saffire Freycinet', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Saffire Freycinet', website: 'https://www.saffire-freycinet.com.au',
+    careersUrl: 'https://www.federalhospitalitycareers.com.au/jobs/search/saffire-freycinet',
+    listUrls: ['https://www.federalhospitalitycareers.com.au/jobs/search/saffire-freycinet'],
+    linkPattern: '^https://www\\.federalhospitalitycareers\\.com\\.au/jobs/(?!search)[a-z0-9-]+$', maxJobs: 20, locationText: 'Coles Bay, TAS, Australia',
+    world: 'on_the_road', season: 'winter_south', defaultCountry: 'Australia',
+  },
+  // ── Farms, vineyards and cattle stations (land) ──────────────────────
+  {
+    // Berry farms (Tully, Tasmania, Victoria): ReadyTech board. Office roles drop.
+    id: 'driscolls-australia', displayName: 'Driscoll\'s Australia', kind: 'pages', scope: 'seasonal-mixed',
+    company: 'Driscoll\'s Australia', website: 'https://www.driscolls.com.au', ...READYTECH('driscolls.currentjobs.co'), maxJobs: 30,
+    world: 'land', season: 'winter_south', months: [10, 5], defaultCountry: 'Australia',
+  },
+  {
+    // Stanbroke's cattle stations (ApplyNow "properties" portal; JobPosting JSON-LD on job pages): station hands,
+    // stockmen, station cooks. The group's feedlots, abattoir and offices have their own portals and are not read.
+    id: 'stanbroke-stations', displayName: 'Stanbroke (cattle stations)', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Stanbroke', website: 'https://www.stanbroke.com',
+    careersUrl: 'https://stanbroke-properties-new-portal.applynow.net.au/',
+    listUrls: ['https://stanbroke-properties-new-portal.applynow.net.au/'],
+    linkPattern: '^https://applynow\\.net\\.au/jobs/[A-Z]+\\d+-[a-z0-9-]+$', titleFrom: 'page', maxJobs: 30,
+    world: 'land', season: 'winter_south', months: [3, 11], defaultCountry: 'Australia',
+  },
+  {
+    // Yellow Tail's winery at Yenda (and Morris, Baileys cellar doors): vintage 2027 roles; sitemap of live jobs.
+    // robots Crawl-delay: 5 is honoured.
+    id: 'casella', displayName: 'Casella Family Brands', kind: 'pages', scope: 'seasonal-mixed',
+    company: 'Casella Family Brands', website: 'https://www.casellafamilybrands.com',
+    careersUrl: 'https://careers.casellafamilybrands.com/jobs/search',
+    listUrls: ['https://careers.casellafamilybrands.com/sitemap.xml'],
+    linkPattern: '^https://careers\\.casellafamilybrands\\.com/jobs/(?!search)[a-z0-9-]+$', maxJobs: 20,
+    world: 'land', season: 'winter_south', months: [2, 5], defaultCountry: 'Australia',
+  },
+  // ── Tour leaders and youth travel (on the road) ──────────────────────
+  {
+    // Intrepid's own SuccessFactors career site: tour leaders, hiking guides, trip cooks and drivers worldwide
+    // (Australia, USA, Europe, Africa…). Job pages use schema.org microdata. Office roles are not read.
+    id: 'intrepid', displayName: 'Intrepid Travel (tour leaders & guides)', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Intrepid Travel', website: 'https://www.intrepidtravel.com',
+    careersUrl: 'https://careers.intrepidtravel.com/go/All-Jobs/7853510/',
+    listUrls: ['https://careers.intrepidtravel.com/sitemap.xml'],
+    linkPattern: '^https://careers\\.intrepidtravel\\.com/job/[^/]*(Tour-Leader|Trip-Leader|Guide|Cook|Driver)[^/]*/\\d+/$',
+    excludePattern: '(Manager|Executive|Intern|Coordinator|Consultant|Agent)', maxJobs: 80,
+    world: 'on_the_road', season: 'summer_north', months: [3, 11],
+  },
+  {
+    // Contiki's own crew pages (Trip Managers, Trip Drivers, On-Site team) for the European and Asian seasons.
+    id: 'contiki', displayName: 'Contiki (trip managers & crew)', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Contiki', website: 'https://www.contiki.com',
+    careersUrl: 'https://www.contiki.com/en-gb/join-the-team', listUrls: ['https://www.contiki.com/en-gb/join-the-team'],
+    linkPattern: '^https://www\\.contiki\\.com/en-gb/join-the-team/jobs-[a-z0-9-]+$', titleFrom: 'page', requireRole: true, expireWhenEmpty: true, maxJobs: 10,
+    world: 'on_the_road', season: 'summer_north', months: [3, 10],
+  },
+  {
+    // Party-travel and festival crews (Pamplona, Oktoberfest, surf camps): paid crew pages only; volunteer and
+    // intern posts and the Barcelona office roles are not read.
+    id: 'stoke-travel', displayName: 'Stoke Travel (festival crew)', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Stoke Travel', website: 'https://www.stoketravel.com',
+    careersUrl: 'https://www.stoketravel.com/who-we-are/jobs/', listUrls: ['https://www.stoketravel.com/who-we-are/jobs/'],
+    linkPattern: '^https://www\\.stoketravel\\.com/job/[a-z0-9-]+/?$',
+    excludePattern: '(volunteer|intern|marketing|sales|financ|controller|growth|social-media|ambassador)', titleFrom: 'page', requireRole: true, expireWhenEmpty: true, maxJobs: 10,
+    world: 'on_the_road', season: 'summer_north', months: [5, 10],
+  },
+  // ── Sailing, beach clubs and islands (sea) ───────────────────────────
+  {
+    // Flotilla skippers, yacht instructors and marine engineers (Lefkas, Ionian): own role pages.
+    id: 'sail-ionian', displayName: 'Sail Ionian (flotilla crew)', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Sail Ionian', website: 'https://www.sailionian.com',
+    careersUrl: 'https://www.sailionian.com/sailing-job/', listUrls: ['https://www.sailionian.com/sailing-job/'],
+    linkPattern: '^https://www\\.sailionian\\.com/sailing-(?:job|careers)/[a-z0-9-]+/?$', titleFrom: 'page', requireRole: true, expireWhenEmpty: true, maxJobs: 10,
+    world: 'sea', season: 'summer_north', months: [4, 10], defaultCountry: 'Greece',
+  },
+  {
+    // Mykonos beach club (BambooHR); Athens, Glyfada and Berlin office roles are skipped.
+    id: 'scorpios', displayName: 'Scorpios Mykonos', kind: 'bamboohr', scope: 'seasonal-employer',
+    company: 'Scorpios', website: 'https://scorpios.com', subdomain: 'scorpios',
+    excludeLocation: '(athens|glyfada|berlin)',
+    world: 'sea', season: 'summer_north', months: [4, 10], defaultCountry: 'Greece',
+  },
+  {
+    // Ibiza Rocks Group (Ibiza Rocks Hotel, Pikes, 528 Ibiza) on its own Odoo careers site: summer season
+    // hotel, bar and venue crews; the sitemap lists the live jobs (JobPosting JSON-LD on each).
+    id: 'ibiza-rocks', displayName: 'Ibiza Rocks Group (Ibiza Rocks Hotel, Pikes, 528)', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Ibiza Rocks Group', website: 'https://www.ibizarocks.com',
+    careersUrl: 'https://grupoibiza.cloudodoo.com/jobs', listUrls: ['https://grupoibiza.cloudodoo.com/sitemap.xml'],
+    linkPattern: '^https://grupoibiza\\.cloudodoo\\.com/jobs/detail/[a-z0-9-]+-\\d+$', maxJobs: 40,
+    excludePattern: '(reservations|payments|admin|hr-support|head-of|sales-team)',
+    world: 'sea', season: 'summer_north', months: [4, 10], defaultCountry: 'Spain',
+  },
+  // AUSTRALIA_TRAVEL_SOURCES_END
+]
+
+export const SOURCES: SourceConfig[] = [...OWN_SOURCES, ...DIRECTORY_SOURCES, ...EMPLOYER_SOURCES, ...DESTINATION_BOARDS, ...EU_ATS_SOURCES, ...AUSTRALIA_TRAVEL_SOURCES]

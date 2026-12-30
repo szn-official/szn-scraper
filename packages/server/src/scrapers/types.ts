@@ -196,6 +196,12 @@ export interface ScraperPlugin {
    * win: a scraped job with the same title or link is skipped.
    */
   readonly companyProfileId?: string
+  /** Keep only postings whose department matches (one brand's team in a group feed). */
+  readonly departmentPattern?: RegExp
+  /** Skip postings whose department matches (a group's car-rental or office teams). */
+  readonly excludeDepartment?: RegExp
+  /** Keep only postings whose title matches (a transport group's marine roles). */
+  readonly titlePattern?: RegExp
   fetchPostings(ctx: AdapterContext): Promise<RawPosting[]>
 }
 

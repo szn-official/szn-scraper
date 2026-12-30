@@ -350,7 +350,8 @@ export const COUNTRIES: CountryInfo[] = [
   { name: 'Canada', aliases: ['canada', 'ca', 'bc', 'british columbia', 'alberta', 'ab', 'quebec', 'qc', 'ontario', 'on', 'yukon', 'yukon territory', 'yt', 'northwest territories', 'manitoba', 'saskatchewan', 'nova scotia', 'new brunswick'] },
   { name: 'United States', aliases: ['united states', 'united states of america', 'usa', 'us', 'colorado', 'co', 'utah', 'ut', 'california', 'vermont', 'vt', 'new hampshire', 'nh', 'wyoming', 'montana', 'mt', 'idaho', 'washington', 'wa', 'oregon', 'maine', 'west virginia', 'wv', 'michigan', 'mi', 'alaska', 'new mexico', 'nevada', 'nv', 'missouri', 'mo', 'indiana', 'ohio', 'pennsylvania', 'minnesota', 'wisconsin'] },
   { name: 'Japan', aliases: ['japan', 'jp', 'hokkaido', 'nagano'] },
-  { name: 'Australia', aliases: ['australia', 'au', 'nsw', 'victoria'] },
+  // States and territories (30 Dec 2026: island, outback and holiday-park employers). 'wa' stays US.
+  { name: 'Australia', aliases: ['australia', 'au', 'nsw', 'victoria', 'vic', 'new south wales', 'queensland', 'qld', 'tasmania', 'tas', 'south australia', 'western australia', 'northern territory', 'nt', 'sa'] },
   { name: 'New Zealand', aliases: ['new zealand', 'nz', 'aotearoa'] },
   { name: 'Germany', aliases: ['germany', 'deutschland', 'de', 'bavaria', 'bayern'] },
   { name: 'United Kingdom', aliases: ['united kingdom', 'uk', 'england', 'scotland', 'gb', 'great britain'] },

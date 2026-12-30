@@ -83,6 +83,12 @@ export interface PagesConfig {
   linkPattern: string
   /** Regex a job link's URL must NOT match (e.g. "apply" or summer pages). */
   excludePattern?: string
+  /**
+   * Regex (case-insensitive) a job link's text must match to be read: a group
+   * board whose URLs carry no title (Kelsian's Expr3ss board: only the marine
+   * roles among its bus-depot jobs). Links with no text are skipped.
+   */
+  linkTextPattern?: string
   /** How to read each job: JSON-LD/HTML from its page (default), or the link text only. */
   detail?: 'page' | 'none'
   /** Max job pages read per run (default 60). */
@@ -280,12 +286,52 @@ export function extractLinks(html: string, baseUrl: string, pattern: RegExp, exc
     let u: string
     try { u = new URL(decodeEntities(m[1]), linkBase ?? baseUrl).toString() } catch { continue }
     if (!/^https?:/.test(u) || !pattern.test(u) || (exclude && exclude.test(u))) continue
-    const text = htmlToText(m[2]).replace(/\s+/g, ' ').trim()
+    let text = htmlToText(m[2]).replace(/\s+/g, ' ').trim()
+    // A card link with no text of its own names its title by id (Expr3ss: aria-labelledby="job-card-title-663").
+    const labelledBy = !text ? m[0].match(/^<a\b[^>]*\baria-labelledby=["']([\w:.-]+)["']/i)?.[1] : undefined
+    if (labelledBy) {
+      const label = html.match(new RegExp(`<([a-z0-9]+)\\b[^>]*\\bid=["']${labelledBy.replace(/[.:]/g, '\\$&')}["'][^>]*>([\\s\\S]*?)</\\1>`, 'i'))?.[2]
+      if (label) text = htmlToText(label).replace(/\s+/g, ' ').trim()
+    }
     const prev = seen.get(u)
     // keep the most descriptive anchor text for a URL ("Chalet Host" over "Apply")
     if (prev === undefined || (text.length >= minTitle && text.length > prev.length && text.length < 140)) seen.set(u, text)
   }
   return [...seen].map(([url, text]) => ({ url, text }))
+}
+
+/**
+ * A job page that marks itself up with schema.org microdata instead of
+ * JSON-LD (SAP SuccessFactors career sites: Intrepid's tour leaders):
+ * itemprop title / description / datePosted / validThrough / jobLocation.
+ */
+export function jobFromMicrodata(html: string, pageUrl: string, company: string): RawPosting | null {
+  if (!/itemtype=["']https?:\/\/schema\.org\/JobPosting["']/i.test(html)) return null
+  const meta = (prop: string) => decodeEntities(html.match(new RegExp(`<meta[^>]+itemprop=["']${prop}["'][^>]*content=["']([^"']*)["']`, 'i'))?.[1] ?? '').trim()
+  const titleM = html.match(/<[a-z0-9]+\b[^>]*itemprop=["']title["'][^>]*>([^<]{2,200})/i)
+  const title = (meta('title') || decodeEntities(titleM?.[1] ?? '')).replace(/\s+/g, ' ').trim()
+  if (!title) return null
+  const start = html.search(/itemprop=["']description["']/i)
+  let descriptionHtml: string | undefined
+  if (start >= 0) {
+    const from = html.indexOf('>', start) + 1
+    const rest = html.slice(from, from + 40_000)
+    const end = rest.search(/<footer\b|class=["'][^"']*(?:job-?footer|applylink|apply-?button|jobFooter)[^"']*["']|id=["'](?:applyOption|similar)/i)
+    descriptionHtml = (end > 0 ? rest.slice(0, end) : rest).replace(/<(script|style|noscript|svg|nav|form|iframe)\b[\s\S]*?<\/\1>/gi, '')
+  }
+  const place = ['addressLocality', 'addressRegion', 'streetAddress', 'addressCountry'].map(meta).filter(Boolean)
+  const placeText = [...new Set(place)].join(', ') || undefined
+  return {
+    externalId: pageUrl,
+    title,
+    url: pageUrl,
+    descriptionHtml,
+    locationText: placeText,
+    companyName: company,
+    postedAt: parsePostedDate(meta('datePosted')),
+    postedChecked: true,
+    validThrough: parseValidThrough(meta('validThrough')),
+  }
 }
 
 /** Title + main text of a plain job page (no JSON-LD). */
@@ -523,6 +569,10 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
       }
       continue
     }
+    if (cfg.linkTextPattern) {
+      const want = new RegExp(cfg.linkTextPattern, 'i')
+      found = found.filter(l => want.test(l.text))
+    }
     for (const l of found) if (!links.has(l.url)) links.set(l.url, l.text)
     // Roles listed on the page itself (no page per job)
     if ((cfg.sections || cfg.auto) && !found.length) {
@@ -561,7 +611,7 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
       // Auto (directory) readers: a long or section-like link text ("Le Restaurant",
       // "Chef de Partie PositionChef de Partie in Vollzeit…") gives way to the page's own <h1>.
       const anchor = cfg.titleFrom === 'page' || (cfg.auto && (text.length > 60 || SECTION_TITLE.test(text.trim()))) ? undefined : text
-      const raw = ld.length ? jobFromJsonLd(ld[0], url, company, cfg.companyFromPage) : cfg.companyFromPage ? null : jobFromHtml(page.text, url, company, anchor)
+      const raw = ld.length ? jobFromJsonLd(ld[0], url, company, cfg.companyFromPage) : cfg.companyFromPage ? null : (jobFromMicrodata(page.text, url, company) ?? jobFromHtml(page.text, url, company, anchor))
       if (!raw) continue
       if (cfg.auto) {
         raw.title = raw.title.replace(/\s+[|–—]\s+.*$/, '').trim() || raw.title

@@ -18,7 +18,7 @@ export type NormalizeResult =
 // the full posting stays one click away on the employer's site.
 export const MAX_DESCRIPTION = 8_000
 
-const OPEN_APPLICATION_RE = /^[[(]?\s*((open|general|spontaneous|speculative|unsolicited) application\b|(spontanans[öo]kan|initiativbewerbung|spontanbewerbung|candidature spontan[ée]e|candidatura spontanea|avoin hakemus|[åa]pen s[øo]knad)\b)/i
+const OPEN_APPLICATION_RE = /^[[(]?\s*((open|general|spontaneous|speculative|unsolicited) application\b|expressions? of interest\s*[-–:]?\s*(20\d\d)?\s*$|(spontanans[öo]kan|initiativbewerbung|spontanbewerbung|candidature spontan[ée]e|candidatura spontanea|avoin hakemus|[åa]pen s[øo]knad)\b)/i
 /** Multi-year apprenticeships (Lehre, Lehrstelle, apprendistato) are local training, not season work (29 Dec 2026). */
 const APPRENTICESHIP_RE = /^(lehre|lehrling|lehrstelle|lehrberuf|ausbildung zum|ausbildung zur|apprenticeship|apprendistato|apprentissage)\b|\b(lehrling|lehrstelle|apprentice|apprenticeship)\b/i
 
@@ -38,7 +38,22 @@ export function hasFullDescription(storedLength: number | null | undefined): boo
  * Turn an adapter's raw posting into a job_post-shaped record, or reject it
  * (not a ski-season role, or missing essentials).
  */
-export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 'sourceSite' | 'defaultCompany' | 'companyWebsite' | 'displayName' | 'excludeLocation'> & Partial<Pick<ScraperPlugin, 'defaultResort' | 'defaultCountry' | 'preferTitleResort' | 'world' | 'season' | 'seasonMonths' | 'requireRole' | 'companyProfileId'>>, raw: RawPosting, now = new Date()): NormalizeResult {
+/**
+ * A group feed read for one brand or one kind of role (sources.ts
+ * departmentPattern / excludeDepartment / titlePattern): why a posting falls
+ * outside it, or undefined when it belongs to the source.
+ */
+export function outsideSourceScope(plugin: Partial<Pick<ScraperPlugin, 'departmentPattern' | 'excludeDepartment' | 'titlePattern'>>, raw: Pick<RawPosting, 'title' | 'department'>, listing = false): string | undefined {
+  const dept = raw.department ?? ''
+  // On a listing (before the job page is read) a missing title or department is not yet known.
+  if (listing && !raw.title?.trim() && !dept) return undefined
+  if (plugin.departmentPattern && !(listing && !dept) && !plugin.departmentPattern.test(dept)) return 'other department'
+  if (plugin.excludeDepartment && dept && plugin.excludeDepartment.test(dept)) return 'excluded department'
+  if (plugin.titlePattern && !(listing && !raw.title?.trim()) && !plugin.titlePattern.test(raw.title ?? '')) return 'outside source roles'
+  return undefined
+}
+
+export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 'sourceSite' | 'defaultCompany' | 'companyWebsite' | 'displayName' | 'excludeLocation'> & Partial<Pick<ScraperPlugin, 'defaultResort' | 'defaultCountry' | 'preferTitleResort' | 'world' | 'season' | 'seasonMonths' | 'requireRole' | 'companyProfileId' | 'departmentPattern' | 'excludeDepartment' | 'titlePattern'>>, raw: RawPosting, now = new Date()): NormalizeResult {
   // `title` (the source's own, whitespace-normalised) drives the gate, season
   // and contract type; the stored display title is cleaned of that metadata.
   const title = raw.title?.replace(/\s+/g, ' ').trim()
@@ -58,6 +73,8 @@ export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 's
   if (plugin.excludeLocation && raw.locationText && plugin.excludeLocation.test(raw.locationText)) {
     return { ok: false, reason: 'excluded location' }
   }
+  const outside = outsideSourceScope(plugin, raw)
+  if (outside) return { ok: false, reason: outside }
   const description = stripLeadingNav(htmlToText(raw.descriptionHtml), title)
   const gate = isSeasonJob({
     title,

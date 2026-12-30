@@ -4,7 +4,7 @@ import { fetchWorkdaySites } from './adapters/workday.js'
 import {
   fetchBamboo, fetchPinpoint, fetchSmartRecruiters, fetchSuccessFactorsFeed, fetchTeamtailor,
 } from './adapters/feeds.js'
-import { BELLEVILLE_LIST, adpJobUrl, fetchAdp, fetchBreezy, fetchGreenhouse, fetchBelleville, fetchCvManager, fetchManatal, fetchPersonio, fetchRecruitee, fetchWorkable } from './adapters/ats.js'
+import { BELLEVILLE_LIST, adpJobUrl, fetchAdp, fetchTaleoTbe, fetchBreezy, fetchGreenhouse, fetchBelleville, fetchCvManager, fetchManatal, fetchPersonio, fetchRecruitee, fetchWorkable } from './adapters/ats.js'
 import { fetchPages } from './adapters/pages.js'
 
 function sourceUrlOf(c: SourceConfig): string {
@@ -25,6 +25,7 @@ function sourceUrlOf(c: SourceConfig): string {
     case 'greenhouse': return `https://job-boards.greenhouse.io/${c.boards[0]}`
     case 'cvmanager': return c.careersUrl
     case 'belleville': return BELLEVILLE_LIST
+    case 'taleo-tbe': return `https://${c.host}/${c.path}/ats/careers/v2/searchResults?org=${c.org}&cws=${c.cws}`
   }
 }
 
@@ -43,6 +44,7 @@ function sourceSiteOf(c: SourceConfig): string {
     case 'adp': return `${host}/${c.cid}`.slice(0, 100)
     case 'greenhouse': return `${host}/${c.boards[0]}`.slice(0, 100)
     case 'cvmanager': return `cvmanager.ch/${c.companyId}`.slice(0, 100)
+    case 'taleo-tbe': return `${host}/${c.org}`.slice(0, 100)
     default: return host
   }
 }
@@ -70,6 +72,7 @@ function buildPlugin(c: SourceConfig): ScraperPlugin {
       case 'greenhouse': return fetchGreenhouse(c.boards, c.company, scoped)
       case 'cvmanager': return fetchCvManager(c.companyId, c.company, scoped, { seasonalOnly: c.seasonalOnly })
       case 'belleville': return fetchBelleville(c.company, scoped)
+      case 'taleo-tbe': return fetchTaleoTbe(c.host, c.path, c.org, c.cws, c.company, scoped)
     }
   }
   return {
@@ -88,6 +91,9 @@ function buildPlugin(c: SourceConfig): ScraperPlugin {
     requireRole: c.requireRole,
     expireWhenEmpty: c.expireWhenEmpty,
     companyProfileId: c.companyProfileId,
+    departmentPattern: c.departmentPattern ? new RegExp(c.departmentPattern, 'i') : undefined,
+    excludeDepartment: c.excludeDepartment ? new RegExp(c.excludeDepartment, 'i') : undefined,
+    titlePattern: c.titlePattern ? new RegExp(c.titlePattern, 'i') : undefined,
     world: c.world,
     season: c.season,
     seasonMonths: c.months,

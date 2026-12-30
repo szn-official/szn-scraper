@@ -2,7 +2,7 @@ import type { PrismaClient } from '@szn/database'
 import type { ScrapeReport, ScrapeRunResult, ScrapedJob, ScraperPlugin } from './types.js'
 import { getAllScrapers, getScraperById } from './registry.js'
 import { MISSES_TO_ARCHIVE, ScraperStore, foldTitle, pageCacheOf, type ExistingJob } from './db.js'
-import { hasFullDescription, normalizePosting } from './normalize.js'
+import { hasFullDescription, normalizePosting, outsideSourceScope } from './normalize.js'
 import { PoliteHttp } from './lib/http.js'
 import { canonicalUrl } from './lib/text.js'
 import { isSeasonJob } from './lib/classify.js'
@@ -118,6 +118,7 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
       },
       listedScope: prefix => { listedScopes.push(prefix) },
       relevant: raw => !(p.excludeLocation && raw.locationText && p.excludeLocation.test(raw.locationText))
+        && !outsideSourceScope(p, raw, true)
         && isSeasonJob({ title: raw.title, locationText: [raw.locationText, raw.city].filter(Boolean).join(', '), department: raw.department, employmentType: raw.employmentType, scope: p.scope, world: p.world }).relevant,
       log: m => {
         if (m.startsWith('partial')) partial = true

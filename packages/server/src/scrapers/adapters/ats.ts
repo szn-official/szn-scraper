@@ -529,3 +529,45 @@ export async function fetchBelleville(company: string, ctx: AdapterContext): Pro
   }
   return out
 }
+
+// ── Oracle Taleo Business Edition: the careers site's own RSS servlet ───────
+
+/**
+ * Taleo Business Edition (tbe.taleo.net) careers sites publish every open
+ * requisition as RSS 2.0 with the full HTML advert and structured location
+ * fields (taleo:locationCity / locationState / locationCountry), e.g.
+ * Hamilton Island: https://phh.tbe.taleo.net/phh04/ats/servlet/Rss?org=HAMILTONISLAND&cws=42
+ * One request per company. Job links are the site's public requisition pages.
+ */
+export function taleoTbeRssUrl(host: string, path: string, org: string, cws: number | string): string {
+  return `https://${host}/${path}/ats/servlet/Rss?org=${encodeURIComponent(org)}&cws=${cws}&WebPage=SRCHR_V2&WebVersion=0&_rss_version=2`
+}
+
+export function parseTaleoTbeRss(xml: string, company: string): RawPosting[] {
+  return xmlItems(xml).map(item => {
+    const link = xmlText(item, 'link') ?? ''
+    const id = xmlText(item, 'taleo:reqId') ?? link.match(/rid=(\d+)/)?.[1] ?? link
+    const city = xmlText(item, 'taleo:locationCity')
+    const state = xmlText(item, 'taleo:locationState')
+    const country = xmlText(item, 'taleo:locationCountry')
+    const pub = xmlText(item, 'pubDate')
+    const posted = pub ? new Date(pub) : undefined
+    return {
+      externalId: id,
+      title: xmlText(item, 'title') ?? '',
+      url: link,
+      descriptionHtml: xmlText(item, 'taleo:html-description') ?? xmlText(item, 'description'),
+      locationText: [city, state, country].filter(Boolean).join(', ') || xmlText(item, 'taleo:location'),
+      city,
+      region: state,
+      country,
+      department: xmlText(item, 'taleo:department'),
+      companyName: company,
+      postedAt: posted && !Number.isNaN(posted.getTime()) ? posted : undefined,
+    }
+  }).filter(p => p.title && p.url)
+}
+
+export async function fetchTaleoTbe(host: string, path: string, org: string, cws: number | string, company: string, ctx: AdapterContext) {
+  return parseTaleoTbeRss(await ctx.http.text(taleoTbeRssUrl(host, path, org, cws)), company)
+}
