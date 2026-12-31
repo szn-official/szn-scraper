@@ -1,9 +1,45 @@
-// Generated from work/v5/images/defaults and work/v7/images/lib + work/v7/images/fix2/lib (Wikimedia Commons picks, 27 and 29 Dec 2026; wildfire-* 30 Dec 2026, work/canada/photos). Credits
+// Generated from work/v5/images/defaults and work/v7/images/lib + work/v7/images/fix2/lib (Wikimedia Commons picks, 27 and 29 Dec 2026; wildfire-* 30 Dec 2026, work/canada/photos; sea-bc-* 31 Dec 2026, work/jdmess/photos). Credits
 // are shown on /credits. Files: /images/jobs/<slug>-<w>.avif (480, 720, 1080) and
 // .webp (480, 720), all 3:2. c = placeholder gradient colours (top, bottom).
 export type JobPhotoEntry = { slug: string; title: string; author: string; licence: string; licenceUrl: string | null; source: string; c: [string, string] }
 
 export const JOB_PHOTOS: Record<string, JobPhotoEntry> = {
+  "sea-bc-coast-range": {
+    "slug": "sea-bc-coast-range",
+    "title": "Mount Denman from Desolation Sound.jpg",
+    "author": "Marcin Chady",
+    "licence": "CC BY 2.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Mount_Denman_from_Desolation_Sound.jpg",
+    "c": [
+      "#b4c3d6",
+      "#505f75"
+    ]
+  },
+  "sea-bc-grace-harbour": {
+    "slug": "sea-bc-grace-harbour",
+    "title": "Grace Harbour, Desolation Sound Marine Park, BC.jpg",
+    "author": "A.Davey",
+    "licence": "CC BY 2.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Grace_Harbour,_Desolation_Sound_Marine_Park,_BC.jpg",
+    "c": [
+      "#c1cbd8",
+      "#55534c"
+    ]
+  },
+  "sea-bc-island": {
+    "slug": "sea-bc-island",
+    "title": "Island in Desolation Sound, BC.jpg",
+    "author": "Dale Simonson",
+    "licence": "CC BY-SA 2.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Island_in_Desolation_Sound,_BC.jpg",
+    "c": [
+      "#a3b8cf",
+      "#31404a"
+    ]
+  },
   "kitchen-brigade": {
     "slug": "kitchen-brigade",
     "title": "Kitchen service - geograph.org.uk - 7608737.jpg",

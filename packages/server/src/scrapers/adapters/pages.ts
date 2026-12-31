@@ -37,7 +37,7 @@ export const PAGE_REFETCH_DAYS = 3
  *   title (fixed 28 Dec); re-read so pages stored before it (Mark Warner's 23
  *   "Job Details" jobs, never re-read since: fresh cache / 304) get their h1.
  */
-export const PAGE_READER_VERSION = 3
+export const PAGE_READER_VERSION = 4
 
 /**
  * A JSON-LD description with its markup stripped and no separators left
@@ -59,8 +59,8 @@ export function pageDescriptionHtml(html: string): string | undefined {
   if (start < 0) return undefined
   const rest = html.slice(start)
   const end = rest.search(/<\/main>|<aside\b|<footer\b/i)
-  const body = (end > 0 ? rest.slice(0, end) : rest)
-    .replace(/<(script|style|noscript|svg|nav|header|footer|form|iframe)\b[\s\S]*?<\/\1>/gi, '')
+  const body = trimPageChrome((end > 0 ? rest.slice(0, end) : rest)
+    .replace(/<(script|style|noscript|svg|nav|header|footer|form|iframe)\b[\s\S]*?<\/\1>/gi, ''))
   return htmlToText(body).trim().length >= 200 ? body : undefined
 }
 
@@ -141,6 +141,13 @@ export interface PagesConfig {
    * page per job.
    */
   sections?: boolean
+  /**
+   * Regex (case-insensitive) on a plain job page's HTML where the job text
+   * ends: a widget the page keeps after the job inside the same container
+   * (Spirit of Tasmania's sailing-schedule booking box, Contiki's vacancy
+   * links and footer). Cut only when 200+ characters of text are left.
+   */
+  descriptionEnd?: string
   /**
    * A destination's shared job board (a tourist office listing jobs for many
    * local employers, e.g. Paznaun-Ischgl, Lech Zürs): each job's employer is
@@ -353,8 +360,38 @@ export function jobFromMicrodata(html: string, pageUrl: string, company: string)
   }
 }
 
+/**
+ * Site furniture that follows the job on a page without <main>/<article>
+ * (we read from the <h1> to </body>): the <footer>, a cookie-consent banner
+ * (Complianz on Stoke Travel, Expr3ss on SeaLink, Cookiebot, OneTrust), a
+ * newsletter box. The text is cut at the first of them, as long as at least
+ * 200 characters of text are left (a banner placed above the job is never a
+ * reason to drop the job).
+ */
+const PAGE_CHROME_START = /<footer\b|<(?:div|section|aside|dialog|form)\b[^>]*\b(?:id|class)=["'][^"']*\b(?:cmplz|cookie|cookies|consent|onetrust|gdpr|cc-window|newsletter|mailchimp|mc4wp)[\w-]*[^"']*["']/i
+
+export function trimPageChrome(html: string, end?: RegExp): string {
+  let out = html
+  for (const re of end ? [end, PAGE_CHROME_START] : [PAGE_CHROME_START]) {
+    let from = 0
+    // The first match that leaves a real job text before it.
+    for (let guard = 0; guard < 20; guard++) {
+      const m = re.exec(out.slice(from))
+      if (!m) break
+      const at = from + m.index
+      if (htmlToText(out.slice(0, at)).trim().length >= 200) {
+        // Never end inside a tag ("<a href=… data-item-text=\"Explore vacancies\"").
+        out = out.slice(0, at).replace(/<[^>]*$/, '')
+        break
+      }
+      from = at + Math.max(1, m[0].length)
+    }
+  }
+  return out
+}
+
 /** Title + main text of a plain job page (no JSON-LD). */
-export function jobFromHtml(html: string, pageUrl: string, company: string, fallbackTitle?: string): RawPosting | null {
+export function jobFromHtml(html: string, pageUrl: string, company: string, fallbackTitle?: string, descriptionEnd?: RegExp): RawPosting | null {
   const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1]
   const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]
   const titleTag = html.match(/<title>([\s\S]*?)<\/title>/i)?.[1]
@@ -387,8 +424,7 @@ export function jobFromHtml(html: string, pageUrl: string, company: string, fall
     ?? (fromH1 >= 0 ? html.slice(fromH1).replace(/<\/body>[\s\S]*$/i, '') : undefined)
     ?? html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1]
     ?? ''
-  const body = main
-    .replace(/<(script|style|noscript|svg|nav|header|footer|form|iframe)\b[\s\S]*?<\/\1>/gi, '')
+  const body = trimPageChrome(main.replace(/<(script|style|noscript|svg|nav|header|footer|form|iframe)\b[\s\S]*?<\/\1>/gi, ''), descriptionEnd)
   const ogImage = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["'](https:[^"']+)["']/i)?.[1]
   return {
     externalId: pageUrl,
@@ -638,7 +674,7 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
       // Auto (directory) readers: a long or section-like link text ("Le Restaurant",
       // "Chef de Partie PositionChef de Partie in Vollzeit…") gives way to the page's own <h1>.
       const anchor = cfg.titleFrom === 'page' || (cfg.auto && (text.length > 60 || SECTION_TITLE.test(text.trim()))) ? undefined : text
-      const raw = ld.length ? jobFromJsonLd(ld[0], url, company, cfg.companyFromPage) : cfg.companyFromPage ? null : (jobFromMicrodata(page.text, url, company) ?? jobFromHtml(page.text, url, company, anchor))
+      const raw = ld.length ? jobFromJsonLd(ld[0], url, company, cfg.companyFromPage) : cfg.companyFromPage ? null : (jobFromMicrodata(page.text, url, company) ?? jobFromHtml(page.text, url, company, anchor, cfg.descriptionEnd ? new RegExp(cfg.descriptionEnd, 'i') : undefined))
       if (!raw) continue
       if (untitled(raw.title, company)) {
         const alt = cfg.untitledFallback && url.includes(cfg.untitledFallback[0]) ? url.replace(cfg.untitledFallback[0], cfg.untitledFallback[1]) : undefined

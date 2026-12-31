@@ -876,6 +876,8 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     careersUrl: 'https://www.spiritoftasmania.com.au/company-information/spirit-of-tasmania-careers/current-vacancies',
     listUrls: ['https://www.spiritoftasmania.com.au/company-information/spirit-of-tasmania-careers/current-vacancies'],
     linkPattern: 'spiritoftasmania\\.com\\.au/jobs/[a-z0-9-]+/?$', titleFrom: 'page', maxJobs: 20, locationText: 'Devonport, TAS, Australia',
+    // The sailing-schedule booking widget sits after "Apply Here" inside the same page container.
+    descriptionEnd: '>\\s*Apply Here\\s*<|Select dates to view sailing schedule|Select your departure location',
     world: 'sea', season: 'summer_south', defaultCountry: 'Australia',
   },
   // ── Outback and island resorts, holiday parks (on the road) ───────────
@@ -948,6 +950,8 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     company: 'Contiki', website: 'https://www.contiki.com',
     careersUrl: 'https://www.contiki.com/en-gb/join-the-team', listUrls: ['https://www.contiki.com/en-gb/join-the-team'],
     linkPattern: '^https://www\\.contiki\\.com/en-gb/join-the-team/jobs-[a-z0-9-]+$', titleFrom: 'page', requireRole: true, expireWhenEmpty: true, maxJobs: 10,
+    // The page has no <main>/<footer>: vacancy links, the site menu and the mailing-list banner follow the job.
+    descriptionEnd: 'data-item-text=["\']Explore vacancies["\']|>\\s*Explore vacancies\\s*<',
     world: 'on_the_road', season: 'summer_north', months: [3, 10],
   },
   {
@@ -958,6 +962,8 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
     careersUrl: 'https://www.stoketravel.com/who-we-are/jobs/', listUrls: ['https://www.stoketravel.com/who-we-are/jobs/'],
     linkPattern: '^https://www\\.stoketravel\\.com/job/[a-z0-9-]+/?$',
     excludePattern: '(volunteer|intern|marketing|sales|financ|controller|growth|social-media|ambassador)', titleFrom: 'page', requireRole: true, expireWhenEmpty: true, maxJobs: 10,
+    // Newsletter sign-up and latest articles follow the job (the footer and cookie banner are cut generically).
+    descriptionEnd: '>\\s*Join the Boozeletter|>\\s*Latest Stokepedia Articles',
     world: 'on_the_road', season: 'summer_north', months: [5, 10],
   },
   // ── Sailing, beach clubs and islands (sea) ───────────────────────────

@@ -102,6 +102,8 @@ export function isPlacePhotoUrl(url: string | null | undefined): boolean {
 
 /** Bump when the scene rules or the photo tables change: stored picks with another version are recomputed. */
 export const PHOTO_PICK_VERSION = 2 // 2: Mediterranean beach photos unless the job is somewhere tropical; tennis* titles (29 Dec 2026)
+// NORTH_PHOTOS (31 Dec 2026) kept version 2 on purpose: a bump would void every stored pick until the next run; the scraper's
+// photo pass rewrites any pick whose slug changed anyway, and only cold-water beach jobs change.
 
 export const SCENE_PHOTOS: Record<Scene, string[]> = {
   'snow-school': ['snow-ski-instructor', 'snow-ski-school', 'snow-snowboard', 'snow-snowboard-lesson', 'snow-snowboard-park'],
@@ -133,7 +135,7 @@ export const SCENE_PHOTOS: Record<Scene, string[]> = {
  * Mediterranean (the default: Neilson, Mark Warner, Peligoni, TUI and Robinson
  * clubs are mostly in Greece, Croatia, Turkey, Spain and Italy).
  */
-export type BeachRegion = 'med' | 'tropical'
+export type BeachRegion = 'med' | 'tropical' | 'north'
 
 const TROPICAL = / (maldives|mauritius|seychelles|caribbean|bahamas|barbados|jamaica|antigua|st lucia|saint lucia|grenada|tobago|bvi|british virgin islands|virgin islands|turks and caicos|dominican republic|punta cana|cuba|mexico|cancun|riviera maya|tulum|costa rica|belize|thailand|phuket|koh samui|ko samui|krabi|bali|lombok|indonesia|malaysia|langkawi|philippines|vietnam|sri lanka|zanzibar|kenya|tanzania|fiji|tahiti|bora bora|polynesia|hawaii|maui|okinawa|cape verde|cabo verde|ravenala|tropical|tropics|australia|queensland|whitsundays?|hamilton island|great barrier reef|new south wales) /g
 const MEDITERRANEAN = / (greece|greek|crete|corfu|kos|rhodes|lefkada|zakynthos|kefalonia|halkidiki|messini|messinia|buca|vounaki|peloponnese|croatia|dalmatia|dubrovnik|hvar|turkey|turkish|bodrum|adakoy|marmaris|fethiye|antalya|aegean|cyprus|malta|spain|mallorca|majorca|menorca|ibiza|sardinia|sicily|italy|portugal|algarve|mediterranean|med|montenegro|albania|cote d azur) /g
@@ -142,10 +144,17 @@ function count(re: RegExp, t: string): number {
   return (t.match(re) ?? []).length
 }
 
-/** Tropical when the title or place names a tropical place, or the description does more than it names a Mediterranean one. */
+/**
+ * Cold-water coasts and lakes: a BC fly-in lodge (Sonora Resort) or a Quebec water park's lifeguard (Les Sommets) is
+ * not a Mediterranean beach. Read from the title and place only (31 Dec 2026).
+ */
+const NORTH = / (canada|canadian|british columbia|bc|alberta|quebec|ontario|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|yukon|laurentians?|laurentides|alaska|alaskan|washington|oregon|pacific northwest|puget sound|norway|iceland|scotland|finland|sweden) /
+
+/** North when the title or place names only a cold-water place; tropical when it names a tropical place, or the description does more than it names a Mediterranean one. */
 export function beachRegion(job: Pick<SceneInput, 'title' | 'place' | 'description'>): BeachRegion {
   // "MED 1 / MED 2" is an Australian marine engine certificate, not the Mediterranean.
   const head = foldText(`${job.title ?? ''} ${job.place ?? ''}`).replace(/ med (?=\d)/g, ' ')
+  if (NORTH.test(head) && !count(TROPICAL, head) && !count(MEDITERRANEAN, head)) return 'north'
   const ht = count(TROPICAL, head), hm = count(MEDITERRANEAN, head)
   if (ht || hm) return ht > hm ? 'tropical' : 'med'
   const d = foldText((job.description ?? '').replace(/<[^>]+>/g, ' ').slice(0, 4000)).replace(/ med (?=\d)/g, ' ')
@@ -154,6 +163,9 @@ export function beachRegion(job: Pick<SceneInput, 'title' | 'place' | 'descripti
 
 /** Beach and pool photos for a tropical resort. */
 export const TROPICAL_PHOTOS: string[] = ['sea-pool-tropical', 'sea-pool-palms', 'sea-infinity-pool', 'road-resort-palms', 'sea-beach-hotel', 'sea-resort-pool']
+
+/** Beach and pool jobs on a cold-water coast or lake (BC's Desolation Sound and Coast Mountains, Maligne Lake, Nicomen Lake). */
+export const NORTH_PHOTOS: string[] = ['sea-bc-island', 'sea-bc-grace-harbour', 'sea-bc-coast-range', 'summer-lake-boat', 'road-camp-lake']
 
 /** Ships and ferries in warm water (Australia, the Caribbean): no glaciers or Antarctic ice (30 Dec 2026). */
 export const WARM_CRUISE_PHOTOS: string[] = ['sea-cruise-ship-sea', 'sea-cruise-pool-deck', 'sea-cruise-harbour', 'sea-marina-yachts']
@@ -205,6 +217,7 @@ export function scenePhotos(scene: Scene, title?: string | null, region: BeachRe
     return swim ? pools.filter((p) => /pool/.test(p)) : pools
   }
   if (region === 'tropical' && scene === 'cruise') return WARM_CRUISE_PHOTOS.filter((p) => JOB_PHOTOS[p])
+  if (region === 'north' && scene === 'beach') return NORTH_PHOTOS.filter((p) => JOB_PHOTOS[p])
   for (const [s, re, photos] of NARROW) if (s === scene && re.test(t)) return photos.filter((p) => JOB_PHOTOS[p])
   return (SCENE_PHOTOS[scene] ?? SCENE_PHOTOS['snow-village']).filter((p) => JOB_PHOTOS[p])
 }

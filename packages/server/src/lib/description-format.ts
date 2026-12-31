@@ -33,7 +33,7 @@ import { cleanupDescription, COMPANY_HEADING, fixPayPlaceholder } from './descri
 import { NOTICE_HEADING } from './description-rules.js'
 
 /** Bump when the output changes so the backfill rewrites stored HTML. */
-export const DESCRIPTION_FORMAT_VERSION = 5
+export const DESCRIPTION_FORMAT_VERSION = 6
 /** Stored HTML from this version on is still shown (while the backfill catches up) when built from the same text. */
 export const MIN_STORED_VERSION = 2
 
@@ -125,7 +125,7 @@ const NOISE_LINE =
   /^(?:requisition id\b.*|reference date:.*|job code function:.*|job req(?:uisition)? (?:id|number):?\s*[\w-]+|#[\p{L}\p{N}_]+|apply now|apply here|se connecter|postuler|jetzt bewerben|bewerben)$/iu
 const PREAMBLE_KEY = /^(location|contract|pay|lieu|contrat|standort|ort|vertrag|luogo|contratto|ubicación|contrato)$/i
 const CONTRACT_KEY = /^(contract|contract term|contract type|type of contract|contrat|vertrag|contratto|contrato|employment type|employment status|job type|position status|type de contrat|anstellungsart|tipo de contrato)$/i
-const LOCATION_KEY = /^(location|work location|lieu|lieu de travail|standort|arbeitsort|ort|luogo|ubicación|base)$/i
+const LOCATION_KEY = /^(location|work location|job location|lieu|lieu de travail|standort|arbeitsort|ort|luogo|ubicación|base)$/i
 const SEASON_KEY = /^(season|season dates|seasonal dates|dates de (la )?saison|saisondaten|period|dates|contract dates|employment dates|contract period|saison|période|zeitraum|stagione|temporada)$/i
 const START_KEY = /^(start date|starting date|start|date de début|début|prise de poste|date de prise de poste|startdatum|eintritt|eintrittsdatum|beginn|arbeitsbeginn|data di inizio|inizio|fecha de inicio|incorporación|available from)$/i
 const HOURS_KEY = /^(hours|work hours|working hours|working time|schedule|shift|shift type|workload|horaires|temps de travail|arbeitszeit|arbeitszeiten|pensum|orario|horario|jornada)$/i
@@ -415,7 +415,8 @@ export function formatDescription(
     if (/^\s*[•●▪◦·*\-–]\s*$/.test(raw[j])) {
       let m = j + 1
       while (m < raw.length && !raw[m].trim()) m++
-      if (m < raw.length && !BULLET.test(raw[m])) raw[m] = `• ${raw[m].trim()}`
+      // Bullets with nothing after them ("•\n\n•\nPay range…", Vail; a row of empty dots after the job, Setsu) stay empty.
+      if (m < raw.length && !BULLET.test(raw[m]) && !/^\s*[•●▪◦·*\-–]\s*$/.test(raw[m])) raw[m] = `• ${raw[m].trim()}`
       raw[j] = ''
     }
   }
@@ -782,6 +783,8 @@ function relocateLeadFacts(nodes: Node[], facts: DescriptionFacts, ctx: { title:
   const rows: [string, string][] = []
   const loose: string[] = []
   const title = ctx.title ? normKey(ctx.title) : ''
+  // After a "Job Description" heading the text has begun: a sentence there is the intro, not a loose fact.
+  let textBegun = false
   let i = 0
   for (; i < nodes.length; i++) {
     const nd = nodes[i]
@@ -796,11 +799,14 @@ function relocateLeadFacts(nodes: Node[], facts: DescriptionFacts, ctx: { title:
       const t = plainText(nd.html).trim()
       const row = asRow(t)
       if (row) rows.push(row)
-      else if (t.length <= 90 && wordCount(t) <= 14 && (!TERMINAL.test(t) || rows.length > 0)) loose.push(t)
+      else if (t.length <= 90 && wordCount(t) <= 14 && (!TERMINAL.test(t) || (rows.length > 0 && !textBegun))) loose.push(t)
       else break
     } else if (nd.t === 'h') {
       const k = normKey(nd.text)
-      if (META_HEADING.test(nd.text) || TOP_WRAPPER.test(nd.text) || (title && (sameRole(title, k) || (i === 0 && sharesRoleWord(title, k))))) continue
+      if (META_HEADING.test(nd.text) || TOP_WRAPPER.test(nd.text) || (title && (sameRole(title, k) || (i === 0 && sharesRoleWord(title, k))))) {
+        if (TOP_WRAPPER.test(nd.text) && rows.length) textBegun = true
+        continue
+      }
       break
     } else break
   }
@@ -1068,6 +1074,8 @@ function lastText(nodes: Node[]): string {
 
 /** A list whose items are all short "Key: value" pairs reads better as rows. */
 function pushList(nodes: Node[], t: 'ul' | 'ol', items: string[]) {
+  // An item that is only bullet marks or dashes ("•", "• •") is an empty bullet, never content.
+  items = items.filter(it => /[\p{L}\p{N}]/u.test(it))
   if (!items.length) return
   if (t === 'ul' && items.length >= 2) {
     const rows = items.map(asRow)

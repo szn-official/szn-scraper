@@ -33,6 +33,8 @@ export interface SourceRule {
   note: string
   /** The first line matching (after the first few body lines) and everything after it is page footer. */
   cutAt?: RegExp[]
+  /** Body lines that must come before this source's own cutAt can apply (default 3, like the generic markers). */
+  cutAtMinLines?: number
   /** Within the first 40 lines: drop everything up to and including the matching line (page header / nav). */
   startAfter?: RegExp[]
   /** Lines dropped wherever they are. */
@@ -69,11 +71,15 @@ export interface SourceRule {
 /** Page footer / cookie banner / "related jobs": cut here (never in the first 3 body lines). */
 export const GENERIC_CUT_AT: RegExp[] = [
   /^(manage (cookie )?consent|cookie (settings|preferences)|we use cookies\b.*|this (web)?site uses cookies\b.*)$/i,
+  // Cookie banners read as text (Stoke Travel "Cookies! Who doesn't love Cookies?" / Complianz, Expr3ss "By continuing you agree to our use of cookies", "To provide the best experiences, we use technologies like cookies…").
+  /^(cookies!.{0,60}|manage cookies|(your privacy and our )?cookies? policy\.?.{0,200}|by continuing,? (to use [^,]{0,40},? )?you agree to (our|the) use of cookies\b.*|.{0,60}\bwe use (technologies like )?cookies to\b.*)$/i,
   /^(share (on|this|via)\b.{0,30}|spread the word)$/i,
   /^(jobs in the same category|similar (jobs|vacancies|roles)|find similar jobs:?|related (jobs|vacancies)|other jobs you may like|you may also like|more jobs like this)$/i,
   /^(©|\(c\)|copyright)\s*(©\s*)?\d{4}\b.{0,60}$/i,
   /^(not registered\?.*|previously registered.*|register\s*\/\s*login)$/i,
   /^(powered by|built and maintained by)\b.{0,40}$/i,
+  // A booking widget that sits after the job on a travel company's page (Spirit of Tasmania 'Select dates to view sailing schedule / Select your departure location / Loading…').
+  /^(select dates to view (sailing|the)? ?schedule|select your departure (location|port)|sailing days date range fit?ler)$/i,
 ]
 
 /** Site-footer links: cut here only near the end (the last 15 lines), where they can't be content. */
@@ -84,9 +90,15 @@ export const GENERIC_TAIL: RegExp[] = [
 /** Calls to action, navigation and ATS bookkeeping: dropped as whole lines. */
 export const GENERIC_DROP: RegExp[] = [
   // Buttons and navigation that lost their link.
-  /^(apply|apply now|apply here|apply today|apply online|apply for this (job|position|role)|click to apply|submit (your )?application|je postule|postuler|postulez|candidater|jetzt bewerben|bewerben|jetzt online bewerben|candidati|candidatar|aplicar|inscríbete)[\s.!»›>]*$/i,
+  /^(apply|apply now|apply here|apply here now|apply today|apply online|apply for this (job|position|role)|click to apply|submit (your )?application|je postule|postuler|postulez|candidater|jetzt bewerben|bewerben|jetzt online bewerben|candidati|candidatar|aplicar|inscríbete)[\s.!»›>]*$/i,
   /^(send|cancel|×|print|print this job|share|save|save job|add to watchlist|refer a friend( for this job)?|back|back to (jobs|search|results|all jobs|vacancies|top)|home|login|log in|sign in|register|se connecter|vous avez déjà postulé\s*\??|view (all )?(jobs|vacancies)|all jobs|search jobs|job details|vacancies|manage options|manage services|accept|deny|view preferences|save preferences)[\s.!»›>]*$/i,
   /^(facebook|linkedin|instagram|twitter|x|youtube|tiktok|share on (facebook|x|twitter|linkedin))$/i,
+  // Widget and template residue: a spinner, a lone dash, separator rules, unfilled placeholders ("{title}", "Manage {vendor_count} vendors"), an HTML tag fragment ("<div").
+  /^(loading|chargement|wird geladen|cargando)\s*(\.\.\.|…)?$/i,
+  /^[━─═_=~*•·.\-–—]{3,}$|^—$/,
+  /^.{0,30}\{[a-z_]+\}.{0,30}$/i,
+  /^<\/?[a-z][a-z0-9]*\b[^>]*>?$/i,
+  /^(see all results|show (more|less)|read (more|less)|load more|view more)$/i,
   // A URL on its own, and the scraper's own "continued on" line.
   /^(https?:\/\/\S+|www\.\S+)$/i,
   /^full description on the employer's site:?\s*\S*$/i,
@@ -121,9 +133,11 @@ export const GENERIC_DEAD_SENTENCE: RegExp[] = [
   // A call to action that ends the text ("Can you see yourself here- Apply now!", "Then apply now!").
   /^(?:.{0,40}[-–—!]\s*|then |so )?apply (now|today)\b[^.]{0,60}[.!]*$/i,
   /^.{0,50}\bapply now!*$/i,
+  // 'Click on the "Apply Now" link at the bottom of this page to access the … form.' (Contiki): the page's Apply button.
+  /^click (on )?the ["“]?apply( now| here)?["”]? (link|button)\b/i,
 ]
 /** Cheap first test before splitting a line into sentences. */
-export const DEAD_SENTENCE_HINT = /click here|more information|learn more|find out more|website|careers? (page|site)|jobs? (page|site)|faqs?\b|follow @|https?:\/\/|www\.|apply (now|today)/i
+export const DEAD_SENTENCE_HINT = /click here|click (on )?the|more information|learn more|find out more|website|careers? (page|site)|jobs? (page|site)|faqs?\b|follow @|https?:\/\/|www\.|apply (now|today)/i
 
 /** Legal and process boilerplate: kept, quietly, as small print at the end. */
 export const GENERIC_FINE: RegExp[] = [
@@ -242,6 +256,46 @@ export const SOURCE_RULES: SourceRule[] = [
     match: /^setsuniseko\.com$/,
     note: 'Setsu Niseko: the site footer (address, phone numbers, real-estate galleries, nav, newsletter) follows each job (06eb1b8d).',
     cutAt: [/^\d+-\d+ \d+-jo \d+-chome\b/i, /^reservations$/i],
+  },
+  {
+    match: /^www\.spiritoftasmania\.com\.au$/,
+    note: 'Spirit of Tasmania: the site\'s sailing-schedule booking widget follows each job ("Apply Here / Select dates to view sailing schedule / … / Loading…", Customer Service Officer dd193fde).',
+    cutAt: [/^apply here$/i, /^ship status$/i, /^schedule sailing$/i],
+  },
+  {
+    match: /^www\.contiki\.com$/,
+    note: 'Contiki: FAQ accordion questions whose answers load by script, then the site footer and mailing-list banner (Trip Driver 03e7e096).',
+    cutAt: [/^explore (our other )?vacancies$/i, /^who we are$/i],
+    drop: [/^(what are the requirements|what happens next|how do i apply|is there anything else i should know|still not sure|do i need to be fully vaccinated\b.{0,80})\?$/i, /^faqs?$/i, /^visit our team page\b.*$/i],
+  },
+  {
+    match: /^www\.stoketravel\.com$/,
+    note: 'Stoke Travel: newsletter sign-up, latest articles, social links and a Complianz cookie banner follow the job; a "returner\'s form here" link line (Festival Crew cc0aabbc).',
+    cutAt: [/^join the boozeletter$/i, /^latest stokepedia articles$/i, /^connect with us$/i],
+    drop: [/^\(or if you[’']ve been a part of our crew before, fill out our returner[’']s form here!?\)$/i],
+  },
+  {
+    match: /^www\.sailionian\.com$/,
+    note: 'Sail Ionian: the careers section menu ("Our Story / Our Team / Work at Sail Ionian / Contact Sail Ionian") above every job (RYA Cruising Instructor 08c7cef1).',
+    drop: [/^(our story|our team|work at sail ionian|contact sail ionian)$/i],
+  },
+  {
+    match: /^grupoibiza\.cloudodoo\.com$/,
+    note: 'Ibiza Rocks (Odoo): icon tiles with no text after "What We Offer" ("Benefits & Discounts / Trainings & Progression / Wellbeing Activities / Company Culture", 528 Customer Care 0369c531).',
+    drop: [/^(benefits (&|and) discounts|trainings? (&|and) progression|wellbeing activities|company culture)$/i],
+  },
+  {
+    match: /^careers\.intrepidtravel\.com$/,
+    note: 'Intrepid (SuccessFactors): the closing line is repeated hard-wrapped ("…close the role" / "early if we receive…", Albania Tour Leader).',
+    drop: [/^we encourage you to apply as soon as possible as we may close the role$/i, /^early if we receive a high volume of suitable applications$/i],
+  },
+  {
+    match: /^www\.sommets\.com$/,
+    note: 'Les Sommets (Quebec, #302): breadcrumb + "Back to the list" above every job; the "Position summary" tag boxes, "Published on", "Interested in this job? / Apply for this job / To apply" and the CMS "Content/Commerce Schedule Date" stamps after it (Cook d634ccb0).',
+    startAfter: [/^back to the list$/i],
+    cutAtMinLines: 1,
+    cutAt: [/^position summary$/i, /^interested in this job\?$/i, /^to apply$/i, /^(content|commerce) schedule date:.*$/i],
+    drop: [/^see french version for full description\.?$/i, /^arrow_forward$/i, /^published on:?.{0,30}$/i],
   },
   {
     match: /^careers\.smartrecruiters\.com/,

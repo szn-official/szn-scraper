@@ -34,6 +34,8 @@ export interface CleanupResult {
 }
 
 const LONE_BULLET = /^[ \t]*[•●▪◦·*\-–]\s*$/
+/** Field labels of a job page's facts box, each on its own line with the value on the next ("Job Type" / "Casual", Spirit of Tasmania). */
+const FACT_LABEL = /^(job type|employment type|contract type|work type|job location|work location|location|apply before|closing date|applications close|salary|pay rate|start date|duration|working hours)$/i
 const BULLET_PREFIX = /^[ \t]*(?:[•●▪◦‣⁃∙·■□▫◆◇►▸▶➢➤➔→✓✔*+\-–—][ \t]+|[・])/
 const PREAMBLE = /^(Location|Pay|Contract):\s/
 const TERMINAL = /[.!?…。！？]$/
@@ -167,12 +169,14 @@ export function cleanupDescription(
     }
   }
   const cutAt = [...rules.flatMap(r => r.cutAt ?? []), ...GENERIC_CUT_AT]
+  // A source whose footer markers can't be content may cut earlier (short jobs: one intro paragraph, then the footer).
+  const earlyCut = rules.filter(r => r.cutAtMinLines !== undefined).flatMap(r => (r.cutAt ?? []).map(re => ({ re, min: r.cutAtMinLines! })))
   let nonEmpty = 0
   for (const l of lines) if (l.trim()) nonEmpty++
   for (let i = 0, seen = 0; i < lines.length; i++) {
     const b = bare(lines[i])
     if (!b) continue
-    if (seen >= 3 && (anyMatch(cutAt, b) || (nonEmpty - seen <= 15 && anyMatch(GENERIC_TAIL, b)))) {
+    if ((seen >= 3 && (anyMatch(cutAt, b) || (nonEmpty - seen <= 15 && anyMatch(GENERIC_TAIL, b)))) || earlyCut.some(e => seen >= e.min && e.re.test(b))) {
       lines = lines.slice(0, i)
       applied.add('footer')
       break
@@ -200,6 +204,7 @@ export function cleanupDescription(
   // ── "Key:" and its value on separate lines → "Key: value" ───────────────
   const joined: string[] = []
   let pairRun = -1
+  let factRun = -1
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     // "Location:\n\nAntalya, TR" (TUI), "Start date:\nflexible" (BambooHR)
@@ -213,6 +218,24 @@ export function cleanupDescription(
         applied.add('split-key-value')
         i = j
         continue
+      }
+    }
+    // "Job Type\n\nCasual\n\nJob Location\n\nDevonport…\n\nApply Before\n\n04/01/2027" (Spirit of Tasmania):
+    // two or more known field labels in a row, each with its value on the next line.
+    if (FACT_LABEL.test(line.trim())) {
+      let j = i + 1
+      while (j < lines.length && !lines[j].trim()) j++
+      if (j < lines.length && valueLine(lines[j], 80) && !FACT_LABEL.test(lines[j].trim())) {
+        let m = j + 1
+        while (m < lines.length && !lines[m].trim()) m++
+        const inFacts = factRun >= 0 && joined.slice(factRun).every(l => !l.trim())
+        if (inFacts || (m < lines.length && FACT_LABEL.test(lines[m].trim()))) {
+          joined.push(`${line.trim()}: ${lines[j].trim()}`)
+          factRun = joined.length
+          applied.add('split-key-value')
+          i = j
+          continue
+        }
       }
     }
     // "•\n\nEmployer\n\nAndermatt Swiss Alps AG\n\n•" (Andermatt), "•\n\nSalary\nCompetitive Package" (Tribepad)
