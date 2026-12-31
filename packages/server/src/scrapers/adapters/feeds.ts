@@ -72,14 +72,14 @@ export function mapSmartRecruiters(companyId: string, company: string, p: SmartR
   }
 }
 
-export async function fetchSmartRecruiters(companyId: string, company: string, ctx: AdapterContext) {
+export async function fetchSmartRecruiters(companyId: string, company: string, ctx: AdapterContext, query?: string) {
   const out: RawPosting[] = []
   let offset = 0
   let total = Infinity
   let budget = ctx.detailBudget
   while (offset < total && offset < 2000) {
     const res = await ctx.http.json<SmartRecruitersList>(
-      `https://api.smartrecruiters.com/v1/companies/${companyId}/postings?limit=100&offset=${offset}`,
+      `https://api.smartrecruiters.com/v1/companies/${companyId}/postings?limit=100&offset=${offset}${query ? `&${query}` : ''}`,
       { skipRobots: true },
     )
     total = res.totalFound

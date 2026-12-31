@@ -40,6 +40,7 @@ export const SCENES = [
   'orchard', // fruit picking, packhouses
   'vineyard', // vintage, cellar, winery
   'cattle', // stations, stock work
+  'wildfire', // wildland fire crews: fire services, helitack, lookouts, airtanker bases
   'hostel', // hostels and campsites
   'tour', // tour leaders, reps, excursions
   'kitchen', // chefs and kitchen porters where the setting adds nothing
@@ -67,6 +68,7 @@ export const SCENE_FAMILY: Record<Scene, SceneFamily> = {
   orchard: 'land',
   vineyard: 'land',
   cattle: 'land',
+  wildfire: 'land',
   hostel: 'road',
   tour: 'road',
   kitchen: 'any',
@@ -74,11 +76,11 @@ export const SCENE_FAMILY: Record<Scene, SceneFamily> = {
 }
 
 /** The setting a job is in, before its role is looked at. */
-type Context = 'snow' | 'yacht' | 'cruise' | 'sailing' | 'beach' | 'summer' | 'wilderness' | 'orchard' | 'vineyard' | 'cattle' | 'hostel' | 'tour' | 'villa'
+type Context = 'snow' | 'yacht' | 'cruise' | 'sailing' | 'beach' | 'summer' | 'wilderness' | 'orchard' | 'vineyard' | 'cattle' | 'wildfire' | 'hostel' | 'tour' | 'villa'
 
 const CONTEXT_FAMILY: Record<Context, SceneFamily> = {
   snow: 'snow', yacht: 'sea', cruise: 'sea', sailing: 'sea', beach: 'sea', summer: 'summer', wilderness: 'summer',
-  orchard: 'land', vineyard: 'land', cattle: 'land', hostel: 'road', tour: 'road', villa: 'any',
+  orchard: 'land', vineyard: 'land', cattle: 'land', wildfire: 'land', hostel: 'road', tour: 'road', villa: 'any',
 }
 
 /** " chef de partie yacht " (accents stripped, punctuation as spaces, padded). */
@@ -106,6 +108,8 @@ export function foldText(s: string | null | undefined): string {
  * the broad ones (beach, ski).
  */
 const TITLE_CONTEXT: [RegExp, Context][] = [
+  // Wildland fire crews (30 Dec 2026): before everything, a "Helitack Crew Member" is not a heli-ski job.
+  [/ (wildland|wildfire|wildfires|forest fire|fire ?rangers?|fire ?fighters?|fire crew|helitac?k|rapattack|parattack|initial attack|hotshots?|smoke ?jumpers?|fire lookout|lookout observer|detection aide|air ?tanker|airtanker base|pompiers? forestiers?|aeropointeur) /, 'wildfire'],
   [/ (private estate|estate manager|villa manager|household|private residence|butler) /, 'villa'],
   [/ (m y|s y|my|sy|mega ?yacht|super ?yacht|yacht|yachts|deck ?hands?|bosun|stew|stews|stewardess|steward|chief officer|first mate|second mate|2nd officer|3rd officer|oow|eto|avit|sole engineer|chief engineer|tender driver|private charter|charter yacht|\d+ ?m private|\d+ ?m charter|\d+ ?m\+?|rotational) /, 'yacht'],
   [/ (cruise|cruises|ship|ships|shipboard|onboard|passenger ship|expedition ship|expedition team|expedition guide|vessel|riverboat) /, 'cruise'],
@@ -134,6 +138,7 @@ const DESC_WEIGHTS: Partial<Record<Context, [RegExp, number][]>> = {
   orchard: [[/ (orchard|fruit|apples?|kiwifruit|pick|picking|packhouse|pack house|harvest|berries) /g, 2]],
   cattle: [[/ (cattle|station|stock|livestock|mustering|feedlot|horse|horses) /g, 2]],
   hostel: [[/ (hostel|hostels|campsite|holiday park|dorm|dorms) /g, 2]],
+  wildfire: [[/ (wildfire|wildfires|wildland|fire season|fire crew|firefighting|wfpat|initial attack|helitack|fire line|fireline) /g, 2]],
   tour: [[/ (tour leader|tour guide|excursions?|holiday reps?|transfers|guests on tour) /g, 2]],
   villa: [[/ (private estate|villa|household|principal|residence) /g, 2]],
 }
@@ -145,7 +150,7 @@ const DESC_ALLOWED: Record<World, Context[]> = {
   snow: ['snow'],
   sea: ['yacht', 'cruise', 'sailing', 'beach', 'villa'],
   mountain_summer: ['summer', 'wilderness', 'cruise'],
-  land: ['orchard', 'vineyard', 'cattle'],
+  land: ['orchard', 'vineyard', 'cattle', 'wildfire'],
   on_the_road: ['tour', 'hostel', 'beach', 'summer', 'wilderness', 'snow'],
 }
 
@@ -205,6 +210,8 @@ export const EMPLOYER_CONTEXT: [RegExp, Context][] = [
   [/ (vinarchy|treasury wine|pernod|accolade wines) /, 'vineyard'],
   [/ (mr apple|costa group|seeka|t g global|mulgowie|zespri) /, 'orchard'],
   [/ (aaco|australian agricultural|stanbroke|consolidated pastoral) /, 'cattle'],
+  // Provincial and state fire services hire nothing but fire season work.
+  [/ (alberta wildfire|bc wildfire|manitoba wildfire|sopfeu|fireranger|wildfire service|forest fire management|cal fire) /, 'wildfire'],
 ]
 
 function employerContext(companyName: string | null | undefined): Context | null {
@@ -274,6 +281,7 @@ function sceneFor(ctx: Context, t: string, season: SeasonKind | null | undefined
     case 'orchard':
     case 'vineyard':
     case 'cattle':
+    case 'wildfire':
       return ctx
     case 'hostel':
       return 'hostel'
@@ -332,6 +340,7 @@ const CATEGORY_HINT: Record<string, string> = {
   childcare: ' childcare ',
   'spa-wellness': ' spa ',
   'farm-harvest': ' harvest ',
+  'wildland-firefighting': ' wildfire ',
 }
 
 /** The scene a job's photo should show (see the file header for the order of signals). */
@@ -367,6 +376,8 @@ export function classifyScene(job: SceneInput): SceneResult {
   // beach job, a "rail" in a terrain park is not the Alaska Railroad, a villa
   // butler is not a ski butler.
   if ((ctx === 'vineyard' || ctx === 'orchard' || ctx === 'cattle') && world !== 'land' && !employerContext(job.companyName)) ctx = null
+  // "Fire Safety Officer" at a ski hotel is not a fire crew: the fire words need the land world or a fire service.
+  if (ctx === 'wildfire' && world !== 'land' && employerContext(job.companyName) !== 'wildfire') ctx = null
   if ((ctx === 'beach' || ctx === 'villa') && world === 'snow') ctx = null
   if (ctx === 'wilderness' && world === 'snow' && !/ (alaska|alaskan|yukon|denali) /.test(title)) ctx = null
   // A lift in the summer world is a bike park's lift.

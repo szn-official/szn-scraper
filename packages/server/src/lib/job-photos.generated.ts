@@ -1,4 +1,4 @@
-// Generated from work/v5/images/defaults and work/v7/images/lib + work/v7/images/fix2/lib (Wikimedia Commons picks, 27 and 29 Dec 2026). Credits
+// Generated from work/v5/images/defaults and work/v7/images/lib + work/v7/images/fix2/lib (Wikimedia Commons picks, 27 and 29 Dec 2026; wildfire-* 30 Dec 2026, work/canada/photos). Credits
 // are shown on /credits. Files: /images/jobs/<slug>-<w>.avif (480, 720, 1080) and
 // .webp (480, 720), all 3:2. c = placeholder gradient colours (top, bottom).
 export type JobPhotoEntry = { slug: string; title: string; author: string; licence: string; licenceUrl: string | null; source: string; c: [string, string] }
@@ -1406,6 +1406,54 @@ export const JOB_PHOTOS: Record<string, JobPhotoEntry> = {
     "c": [
       "#b0977f",
       "#997759"
+    ]
+  },
+  "wildfire-crew-ridge": {
+    "slug": "wildfire-crew-ridge",
+    "title": "Fire (20191014-FS-ARM-025).jpg",
+    "author": "Forest Service Photography (USDA Forest Service)",
+    "licence": "Public domain",
+    "licenceUrl": null,
+    "source": "https://commons.wikimedia.org/wiki/File:Fire_(20191014-FS-ARM-025).jpg",
+    "c": [
+      "#b6caea",
+      "#3b2f20"
+    ]
+  },
+  "wildfire-drip-torch": {
+    "slug": "wildfire-drip-torch",
+    "title": "Wildland firefighter uses drip torch at Manassas National Battlefield Park.jpg",
+    "author": "NPS / Jonathan Shafer",
+    "licence": "Public domain",
+    "licenceUrl": null,
+    "source": "https://commons.wikimedia.org/wiki/File:Wildland_firefighter_uses_drip_torch_at_Manassas_National_Battlefield_Park_(91e8dd51-7a03-47e6-8bbc-be70b6a2296e).jpg",
+    "c": [
+      "#a2a495",
+      "#8d7152"
+    ]
+  },
+  "wildfire-crew-quebec": {
+    "slug": "wildfire-crew-quebec",
+    "title": "Quebecois Fire Crew - 50322070761.jpg",
+    "author": "Region 5 Photography (USDA Forest Service)",
+    "licence": "CC BY 2.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Quebecois_Fire_Crew_-_50322070761.jpg",
+    "c": [
+      "#49474f",
+      "#8c8b82"
+    ]
+  },
+  "wildfire-crew-line": {
+    "slug": "wildfire-crew-line",
+    "title": "Wildland fire crew patrolling near Quail Mountain (51184837025).jpg",
+    "author": "Joshua Tree National Park",
+    "licence": "Public domain",
+    "licenceUrl": null,
+    "source": "https://commons.wikimedia.org/wiki/File:Wildland_fire_crew_patrolling_near_Quail_Mountain_(51184837025).jpg",
+    "c": [
+      "#9ba5cc",
+      "#928a69"
     ]
   }
 }

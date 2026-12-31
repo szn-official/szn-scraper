@@ -62,6 +62,19 @@ export class PoliteHttp {
     return (await res.json()) as T
   }
 
+  /**
+   * JSON plus the cookies the response sets ("name=value; name2=value2"), for
+   * public job boards that hand out a CSRF token and its cookie before a
+   * search (Dayforce Jobs: GET /api/auth/csrf).
+   */
+  async jsonWithCookies<T>(url: string, opts: FetchOptions = {}): Promise<{ data: T; cookies: string }> {
+    const res = await this.request(url, { ...opts, headers: { Accept: 'application/json', ...opts.headers } })
+    const h = res.headers as Headers & { getSetCookie?: () => string[] }
+    const raw = h.getSetCookie?.() ?? (res.headers.get('set-cookie') ? [res.headers.get('set-cookie') as string] : [])
+    const cookies = raw.map(c => c.split(';')[0].trim()).filter(Boolean).join('; ')
+    return { data: (await res.json()) as T, cookies }
+  }
+
   /** A page with its final URL after redirects (for resolving relative links). */
   async page(url: string, opts: FetchOptions = {}): Promise<{ url: string; text: string; contentType: string; etag?: string; lastModified?: string }> {
     const res = await this.request(url, { ...opts, headers: { Accept: 'text/html,application/xhtml+xml', ...opts.headers } })

@@ -269,8 +269,9 @@ export function parseAdp(res: { jobRequisitions?: AdpRequisition[] }, cid: strin
   }).filter(p => p.externalId && p.title)
 }
 
-export async function fetchAdp(cid: string, company: string, ctx: AdapterContext, ccId = '19000101_000001') {
-  const q = `cid=${cid}&ccId=${ccId}&lang=en_US&locale=en_US`
+export async function fetchAdp(cid: string, company: string, ctx: AdapterContext, ccId = '19000101_000001', lang = 'en_US') {
+  // Canadian career centres list nothing under en_US (Lake Louise: 0 vs 16 under en_CA, 30 Dec 2026).
+  const q = `cid=${cid}&ccId=${ccId}&lang=${lang}&locale=${lang}`
   const api = `${ADP_BASE}/careercenter/public/events/staffing/v1/job-requisitions`
   const list = parseAdp(await ctx.http.json(`${api}?${q}&$top=100`), cid, company, ccId)
   // The list carries no description; read it for new, relevant postings only.
@@ -570,4 +571,135 @@ export function parseTaleoTbeRss(xml: string, company: string): RawPosting[] {
 
 export async function fetchTaleoTbe(host: string, path: string, org: string, cws: number | string, company: string, ctx: AdapterContext) {
   return parseTaleoTbeRss(await ctx.http.text(taleoTbeRssUrl(host, path, org, cws)), company)
+}
+
+// ── Dayforce Jobs (jobs.dayforcehcm.com): Ceridian's public job boards ─────
+// Many Canadian resorts and hotel groups (Banff Sunshine, Revelstoke,
+// Marmot Basin, Banff Lodging Co, Valcartier). robots.txt sets no rules. The
+// board's own search API needs the site's CSRF token and its cookie (GET
+// /api/auth/csrf, as the board page does); job pages are server-rendered
+// with the full posting in __NEXT_DATA__.
+
+export const DAYFORCE_HOST = 'https://jobs.dayforcehcm.com'
+
+export interface DayforcePosting {
+  jobPostingId: number
+  jobTitle?: string
+  jobDescription?: string
+  postingStartTimestampUTC?: string | null
+  postingExpiryTimestampUTC?: string | null
+  postingLocations?: Array<{ formattedAddress?: string; cityName?: string; stateCode?: string; isoCountryCode?: string }>
+}
+
+export function dayforceJobUrl(ns: string, board: string, culture: string, id: number | string): string {
+  return `${DAYFORCE_HOST}/${culture}/${ns}/${board}/jobs/${id}`
+}
+
+/** "Wed 2026-12-30 7:00 AM GMT (UTC+00:00)" -> 2026-12-30 (the board's own date). */
+export function parseDayforceDate(v: string | null | undefined): Date | undefined {
+  const m = v?.match(/(\d{4})-(\d{2})-(\d{2})/)
+  if (!m) return undefined
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return Number.isNaN(d.getTime()) ? undefined : d
+}
+
+/** Listing text (plain, newline-separated) as simple HTML paragraphs. */
+function textToHtml(t: string): string {
+  return t.split(/\n+/).map(l => l.replace(/&nbsp;/g, ' ').trim()).filter(Boolean).map(l => `<p>${escapeHtml(l)}</p>`).join('')
+}
+
+export function mapDayforce(ns: string, board: string, culture: string, company: string, p: DayforcePosting): RawPosting {
+  const loc = p.postingLocations?.[0]
+  return {
+    externalId: String(p.jobPostingId),
+    title: (p.jobTitle ?? '').replace(/\s+/g, ' ').trim(),
+    url: dayforceJobUrl(ns, board, culture, p.jobPostingId),
+    descriptionHtml: p.jobDescription ? textToHtml(p.jobDescription) : undefined,
+    locationText: loc?.formattedAddress || [loc?.cityName, loc?.stateCode, loc?.isoCountryCode].filter(Boolean).join(', ') || undefined,
+    city: loc?.cityName || undefined,
+    region: loc?.stateCode || undefined,
+    country: loc?.isoCountryCode || undefined,
+    companyName: company,
+    postedAt: parseDayforceDate(p.postingStartTimestampUTC),
+    postedChecked: true,
+    validThrough: parseDayforceDate(p.postingExpiryTimestampUTC),
+  }
+}
+
+/** The posting's own HTML (header + description + footer) from a job page's __NEXT_DATA__. */
+export function dayforceDetailHtml(page: string): string | undefined {
+  const m = page.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)
+  if (!m) return undefined
+  try {
+    const d = JSON.parse(m[1]) as { props?: { pageProps?: { jobData?: { jobPostingContent?: Record<string, string | null> } } } }
+    const c = d.props?.pageProps?.jobData?.jobPostingContent
+    if (!c) return undefined
+    const html = [c.jobDescriptionHeader, c.jobDescription, c.jobDescriptionFooter].filter(Boolean).join('\n')
+    return html.trim() ? html : undefined
+  } catch { return undefined }
+}
+
+export async function fetchDayforce(ns: string, boards: string[], culture: string, company: string, ctx: AdapterContext) {
+  const out: RawPosting[] = []
+  const seen = new Set<string>()
+  const csrf = await ctx.http.jsonWithCookies<{ csrfToken?: string }>(`${DAYFORCE_HOST}/api/auth/csrf`)
+  const token = csrf.data.csrfToken ?? ''
+  let budget = ctx.detailBudget
+  for (const board of boards) {
+    let start = 0
+    let max = Infinity
+    const list: RawPosting[] = []
+    while (start < max && start < 500) {
+      const res = await ctx.http.json<{ jobPostings?: DayforcePosting[]; maxCount?: number }>(`${DAYFORCE_HOST}/api/geo/${ns}/jobposting/search`, {
+        method: 'POST',
+        body: JSON.stringify({ clientNamespace: ns, jobBoardCode: board, cultureCode: culture, distanceUnit: 0, paginationStart: start }),
+        headers: { 'X-CSRF-TOKEN': token, ...(csrf.cookies ? { Cookie: csrf.cookies } : {}) },
+      })
+      const rows = res.jobPostings ?? []
+      max = res.maxCount ?? 0
+      if (!rows.length) break
+      start += rows.length
+      // One posting can sit on several boards of a namespace (Sunshine's summer and main boards).
+      for (const p of rows) if (!seen.has(String(p.jobPostingId))) { seen.add(String(p.jobPostingId)); list.push(mapDayforce(ns, board, culture, company, p)) }
+    }
+    ctx.listedScope?.(`${DAYFORCE_HOST}/${culture}/${ns}/${board}/`)
+    for (const raw of list) {
+      // A job we hold in full (read from its page before) stands as stored: the
+      // listing's plain text would otherwise replace the page's HTML every run.
+      if (ctx.isKnown(raw.url)) { out.push({ ...raw, unchanged: true }); continue }
+      if (budget > 0 && (ctx.relevant?.(raw) ?? true)) {
+        budget--
+        try {
+          const html = dayforceDetailHtml(await ctx.http.text(raw.url))
+          if (html) raw.descriptionHtml = html
+        } catch { /* the listing's text is enough */ }
+      }
+      out.push(raw)
+    }
+  }
+  return out
+}
+
+// ── ClearCompany career sites (apply.clearcompany.com/{slug}) ─────────────
+// The career-site widget reads one public JSON list with full descriptions:
+// careers-api.clearcompany.com/v1/{siteId} (robots.txt only disallows /internal/).
+
+export interface ClearCompanyList {
+  results?: Array<{ id: string; positionTitle?: string; description?: string; location?: string; departmentName?: string }>
+}
+
+export function parseClearCompany(res: ClearCompanyList, slug: string, company: string): RawPosting[] {
+  return (res.results ?? []).map(r => ({
+    externalId: r.id,
+    title: (r.positionTitle ?? '').replace(/\s+/g, ' ').trim(),
+    url: `https://apply.clearcompany.com/${slug}?jobId=${r.id}`,
+    descriptionHtml: r.description,
+    locationText: r.location?.replace(/\s+/g, ' ').trim() || undefined,
+    department: r.departmentName,
+    companyName: company,
+  })).filter(p => p.externalId && p.title)
+}
+
+export async function fetchClearCompany(siteId: string, slug: string, company: string, ctx: AdapterContext) {
+  return parseClearCompany(await ctx.http.json<ClearCompanyList>(`https://careers-api.clearcompany.com/v1/${siteId}`), slug, company)
 }

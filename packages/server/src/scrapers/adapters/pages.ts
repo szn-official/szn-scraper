@@ -148,6 +148,14 @@ export interface PagesConfig {
    * `website`, or every employer would get the board's.
    */
   companyFromPage?: boolean
+  /**
+   * A job page with no title of its own (an untranslated English page whose
+   * <h1> is empty and whose <title> is just the site name, e.g. Owl's Head's
+   * "/en/emplois/plongeur/"): read the page at this rewrite of its URL
+   * instead ([from, to], e.g. the French original). Without it such a page is
+   * skipped rather than listed under the company's name.
+   */
+  untitledFallback?: [string, string]
 }
 
 interface JsonLdJob {
@@ -269,8 +277,19 @@ export function hiringOrgWebsite(j: Pick<JsonLdJob, 'hiringOrganization' | 'desc
 }
 
 /** Job links on a listing page: absolute URLs matching the pattern, with their link text. */
-export function extractLinks(html: string, baseUrl: string, pattern: RegExp, exclude?: RegExp, minTitle = 4, linkBase?: string): Array<{ url: string; text: string }> {
+export function extractLinks(html: string, baseUrl: string, pattern: RegExp, exclude?: RegExp, minTitle = 4, linkBase?: string, opts: { itemTitles?: boolean } = {}): Array<{ url: string; text: string }> {
   const seen = new Map<string, string>()
+  // RSS items keep their <title> as the link's text, so a feed can be filtered
+  // by role before any job page is read (Manitoba's and Alberta's job feeds).
+  if (opts.itemTitles) {
+    for (const m of html.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+      const link = m[1].match(/<link>\s*(?:<!\[CDATA\[)?\s*(https?:[^<\s\]]+)\s*(?:\]\]>)?\s*<\/link>/i)?.[1]
+      const title = m[1].match(/<title>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/title>/i)?.[1]
+      if (!link) continue
+      const u = decodeEntities(link)
+      if (pattern.test(u) && !(exclude && exclude.test(u)) && !seen.has(u)) seen.set(u, htmlToText(decodeEntities(title ?? '')).replace(/\s+/g, ' ').trim())
+    }
+  }
   // Job URLs in a widget's inline script data (url: '/jobs/123-…')
   for (const m of html.matchAll(/\burl\s*:\s*["']([^"'\s]+)["']/gi)) {
     let u: string
@@ -531,6 +550,13 @@ export function labelledLocation(html: string): string | undefined {
   return found
 }
 
+/** A title that is empty or only the company's (site's) name: the page names no job. */
+export function untitled(title: string | undefined, company: string): boolean {
+  const norm = (t: string) => decodeEntities(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const t = norm(title ?? '')
+  return !t || t === norm(company)
+}
+
 export async function fetchPages(cfg: PagesConfig, company: string, ctx: AdapterContext): Promise<RawPosting[]> {
   const pattern = cfg.auto && !cfg.linkPattern ? autoLinkPattern(cfg.listUrls[0]) : new RegExp(cfg.linkPattern, 'i')
   const exclude = cfg.excludePattern ? new RegExp(cfg.excludePattern, 'i') : undefined
@@ -538,7 +564,8 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
   const links = new Map<string, string>()
   const contextText = new Map<string, string>()
   for (const listUrl of cfg.listUrls) {
-    const page = await ctx.http.page(listUrl)
+    // Feeds too: some answer 406 to an HTML-only Accept (Government of Alberta's job feed).
+    const page = await ctx.http.page(listUrl, { headers: { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' } })
     // A listing that embeds one JobPosting per job needs no per-job requests
     const embedded = extractJobPostings(page.text)
     if (embedded.length) {
@@ -557,7 +584,7 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
       }
       continue
     }
-    let found = extractLinks(page.text, page.url, pattern, exclude, cfg.minTitle, cfg.linkBase)
+    let found = extractLinks(page.text, page.url, pattern, exclude, cfg.minTitle, cfg.linkBase, { itemTitles: !!cfg.linkTextPattern })
     if (cfg.auto) found = found.filter(l => autoLinkWanted(l.url, l.text, page.url) && !FILLED_POSTING.test(l.text))
     if (cfg.titleFrom === 'context' && cfg.detail === 'none') {
       const ctxs = linkContexts(page.text, found.map(l => l.url))
@@ -613,6 +640,17 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
       const anchor = cfg.titleFrom === 'page' || (cfg.auto && (text.length > 60 || SECTION_TITLE.test(text.trim()))) ? undefined : text
       const raw = ld.length ? jobFromJsonLd(ld[0], url, company, cfg.companyFromPage) : cfg.companyFromPage ? null : (jobFromMicrodata(page.text, url, company) ?? jobFromHtml(page.text, url, company, anchor))
       if (!raw) continue
+      if (untitled(raw.title, company)) {
+        const alt = cfg.untitledFallback && url.includes(cfg.untitledFallback[0]) ? url.replace(cfg.untitledFallback[0], cfg.untitledFallback[1]) : undefined
+        if (!alt) { ctx.log(`skipped: job page ${url} has no title of its own`); continue }
+        const altPage = await ctx.http.page(alt)
+        const altLd = extractJobPostings(altPage.text)
+        const altRaw = altLd.length ? jobFromJsonLd(altLd[0], alt, company, cfg.companyFromPage) : (jobFromMicrodata(altPage.text, alt, company) ?? jobFromHtml(altPage.text, alt, company, undefined))
+        if (!altRaw || untitled(altRaw.title, company)) { ctx.log(`skipped: job page ${url} has no title of its own`); continue }
+        raw.title = altRaw.title
+        raw.descriptionHtml = altRaw.descriptionHtml ?? raw.descriptionHtml
+        raw.postedAt ??= altRaw.postedAt
+      }
       if (cfg.auto) {
         raw.title = raw.title.replace(/\s+[|–—]\s+.*$/, '').trim() || raw.title
         if (FILLED_POSTING.test(raw.title) || FILLED_POSTING.test(htmlToText(raw.descriptionHtml).slice(0, 1500)) || SECTION_TITLE.test(raw.title)) continue

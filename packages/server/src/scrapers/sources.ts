@@ -48,12 +48,16 @@ interface Base {
   excludeDepartment?: string
   /** Regex (case-insensitive): keep only postings whose title matches (a transport group's marine roles). */
   titlePattern?: string
+  /** Regex (case-insensitive): skip postings whose title matches (a recruiting-event post on a hotel group's board). */
+  excludeTitle?: string
+  /** Regex (case-insensitive): keep only postings whose location matches (a hotel group's resort hotels, not its city ones). */
+  locationPattern?: string
 }
 
 export type SourceConfig =
   | (Base & { kind: 'workday'; careersUrl: string; sites: Array<Omit<WorkdaySite, 'company'> & { company?: string; brandFromBullet?: boolean }> })
   | (Base & { kind: 'teamtailor'; host: string })
-  | (Base & { kind: 'smartrecruiters'; companyId: string })
+  | (Base & { kind: 'smartrecruiters'; companyId: string; /** Extra posting-API filters, e.g. 'country=ca' (Accor's ~10k postings). */ query?: string })
   | (Base & { kind: 'pinpoint'; subdomain: string })
   | (Base & { kind: 'bamboohr'; subdomain: string })
   | (Base & { kind: 'successfactors-feed'; feedUrl: string; careersUrl: string })
@@ -62,12 +66,14 @@ export type SourceConfig =
   | (Base & { kind: 'workable'; account: string })
   | (Base & { kind: 'breezy'; subdomain: string })
   | (Base & { kind: 'manatal'; slug: string })
-  | (Base & { kind: 'adp'; cid: string })
+  | (Base & { kind: 'adp'; cid: string; ccId?: string; /** en_US by default; Canadian career centres list under en_CA. */ lang?: string })
   | (Base & { kind: 'pages'; careersUrl: string } & PagesConfig)
   | (Base & { kind: 'greenhouse'; boards: string[] })
   | (Base & { kind: 'cvmanager'; companyId: string; careersUrl: string; seasonalOnly?: boolean })
   | (Base & { kind: 'belleville' })
   | (Base & { kind: 'taleo-tbe'; host: string; path: string; org: string; cws: number })
+  | (Base & { kind: 'dayforce'; namespace: string; boards: string[]; /** en-US by default; Valcartier's board only lists under fr-CA. */ culture?: string })
+  | (Base & { kind: 'clearcompany'; siteId: string; slug: string })
 
 /** Club Med ads placed in its mountain resorts (page HTML; the site footer also says "French Alps", so the ad's own field is matched). */
 const CLUB_MED_ALPS = 'Job location:\\s*(</b>)?\\s*(Resorts? in the )?(French|Swiss|Italian) Alps|Job location:\\s*(</b>)?\\s*Club Med (Serre|Les Arcs|Arcs|La Plagne|Tignes|Val Thorens|Alpe|Les Deux Alpes|Les 2 Alpes|Peisey|Valmorel|La Rosi|Grand Massif|Samo|Saint-Moritz|St\\.? Moritz|Pragelato|Sestriere)'
@@ -983,4 +989,167 @@ export const AUSTRALIA_TRAVEL_SOURCES: SourceConfig[] = [
   // AUSTRALIA_TRAVEL_SOURCES_END
 ]
 
-export const SOURCES: SourceConfig[] = [...OWN_SOURCES, ...DIRECTORY_SOURCES, ...EMPLOYER_SOURCES, ...DESTINATION_BOARDS, ...EU_ATS_SOURCES, ...AUSTRALIA_TRAVEL_SOURCES]
+/**
+ * Canada for every season, and seasonal wildland firefighting (30 Dec 2026,
+ * work/canada/section.md). George: "Let's double down on Canada as well for
+ * all seasons. And the firefighting stuff." Employers' own careers feeds and
+ * ATS boards, and official government job feeds, only (no Indeed, Chairlift
+ * or other boards); each was checked that day: robots.txt allows it, no
+ * login, no bot wall. Paid roles only: volunteer posts are dropped
+ * (normalize.ts). Fire crews are Land world, category Wildland Firefighting
+ * (00047); northern fire seasons are summer_north.
+ */
+/** Resort hotels of Accor's Canadian Fairmonts (the country feed also lists city hotels). */
+const FAIRMONT_RESORTS = '(lake louise|banff|jasper|whistler|la malbaie|montebello|tremblant)'
+/**
+ * Alberta Wildfire's own roles in the Government of Alberta job sitemap, matched on the job URL's title slug
+ * (crew, lookout, airtanker base, dispatch, camp and logistics posts; not parks, forest officers or executives).
+ */
+const ALBERTA_WILDFIRE_ROLES = '(Wildfire|Crew-Supervisor|Lookout|Detection|Patrol-Person|Airtanker|Helitack|Camp-Supervisor|Logistics|Data-Entry|Stockkeeper|Warehouse)'
+
+export const CANADA_FIRE_SOURCES: SourceConfig[] = [
+  // CANADA_FIRE_SOURCES_START
+  // ── Ski resorts, all year (their summer roles become mountain summer) ─
+  {
+    // Banff Sunshine Village (Dayforce): winter and summer boards; general "expression of interest" posts are skipped.
+    id: 'sunshine-village', displayName: 'Banff Sunshine Village', kind: 'dayforce', scope: 'ski-employer',
+    company: 'Banff Sunshine Village', website: 'https://www.skibanff.com',
+    namespace: 'sunshine', boards: ['CANDIDATEPORTAL', 'CareersSummer'], defaultResort: 'Banff', defaultCountry: 'Canada',
+  },
+  {
+    // Lake Louise Ski Resort & Summer Gondola (ADP career centre, lists only under en_CA).
+    id: 'lake-louise', displayName: 'Lake Louise Ski Resort', kind: 'adp', scope: 'ski-employer',
+    company: 'Lake Louise Ski Resort', website: 'https://www.skilouise.com',
+    cid: 'fcb2267e-267d-4be2-8138-f6ce889a61db', lang: 'en_CA', defaultResort: 'Lake Louise', defaultCountry: 'Canada',
+  },
+  {
+    // Revelstoke Mountain Resort (Northland Properties' Dayforce): the resort board, plus Rockford (F&B) and
+    // Sutton Place (the resort hotel) boards read for their Revelstoke jobs only.
+    id: 'revelstoke', displayName: 'Revelstoke Mountain Resort', kind: 'dayforce', scope: 'ski-employer',
+    company: 'Revelstoke Mountain Resort', website: 'https://www.revelstokemountainresort.com',
+    namespace: 'northlandproperties', boards: ['REVELSTOKE', 'ROCKFORDCANADA', 'THESUTTONPLACEHOTELS'], locationPattern: 'revelstoke',
+    defaultResort: 'Revelstoke', defaultCountry: 'Canada',
+  },
+  {
+    id: 'marmot-basin', displayName: 'Marmot Basin (Jasper)', kind: 'dayforce', scope: 'ski-employer',
+    company: 'Marmot Basin', website: 'https://www.skimarmot.com',
+    namespace: 'rmsijtac', boards: ['CANDIDATEPORTAL'], defaultResort: 'Marmot Basin', defaultCountry: 'Canada',
+  },
+  {
+    // Sun Peaks Resort (ClearCompany): winter, bike park and golf seasons.
+    id: 'sun-peaks', displayName: 'Sun Peaks Resort', kind: 'clearcompany', scope: 'ski-employer',
+    company: 'Sun Peaks Resort', website: 'https://www.sunpeaksresort.com',
+    siteId: 'f6a494bd-29f4-14b2-216a-3e5978111769', slug: 'sunpeaks', defaultResort: 'Sun Peaks', defaultCountry: 'Canada',
+  },
+
+  {
+    // Owl's Head (Eastern Townships): own job pages (JobPosting JSON-LD).
+    id: 'owls-head', displayName: 'Owl\'s Head', kind: 'pages', scope: 'ski-employer',
+    company: 'Owl\'s Head', website: 'https://owlshead.com',
+    careersUrl: 'https://owlshead.com/en/jobs/', listUrls: ['https://owlshead.com/en/jobs/'],
+    linkPattern: '^https://owlshead\\.com/en/emplois/[a-z0-9-]+/$', titleFrom: 'page', maxJobs: 40,
+    // A few English pages are untranslated (empty title): read the French original instead.
+    untitledFallback: ['/en/emplois/', '/emplois/'],
+    defaultResort: 'Owl\'s Head', defaultCountry: 'Canada',
+  },
+  {
+    // Mont Sutton (Eastern Townships): own job pages.
+    id: 'mont-sutton', displayName: 'Mont Sutton', kind: 'pages', scope: 'ski-employer',
+    company: 'Mont Sutton', website: 'https://montsutton.com',
+    careersUrl: 'https://montsutton.com/en/jobs/', listUrls: ['https://montsutton.com/en/jobs/'],
+    linkPattern: '^https://montsutton\\.com/en/jobs/(?!apply)[a-z0-9-]+/$', titleFrom: 'page', requireRole: true, maxJobs: 40,
+    defaultResort: 'Mont Sutton', defaultCountry: 'Canada',
+  },
+  {
+    // Les Sommets (Saint-Sauveur, Morin-Heights, Olympia, Gabriel, Edelweiss): the group's own job list.
+    id: 'les-sommets', displayName: 'Les Sommets (Laurentians)', kind: 'pages', scope: 'ski-employer',
+    company: 'Les Sommets', website: 'https://www.sommets.com',
+    careersUrl: 'https://www.sommets.com/en/jobs/list-of-job-offers/', listUrls: ['https://www.sommets.com/en/jobs/list-of-job-offers/'],
+    linkPattern: '^https://www\\.sommets\\.com/en/jobs/list-of-job-offers/[a-z0-9-]+/$', titleFrom: 'page', requireRole: true, maxJobs: 100,
+    defaultResort: 'Saint-Sauveur', defaultCountry: 'Canada',
+  },
+  // ── Rockies lodges and resort hotels (mountain summer) ───────────────
+  {
+    // Fairmont Banff Springs, Chateau Lake Louise, Jasper Park Lodge, Chateau Whistler, Tremblant, Montebello and
+    // Le Manoir Richelieu on Accor's SmartRecruiters (country feed; city hotels left out). Seasonal postings only.
+    id: 'fairmont-canada-resorts', displayName: 'Fairmont resorts (Canada)', kind: 'smartrecruiters', scope: 'seasonal-mixed',
+    company: 'Fairmont Hotels & Resorts', website: 'https://www.fairmont.com', companyId: 'AccorHotel', query: 'country=ca',
+    locationPattern: FAIRMONT_RESORTS, sourceSite: 'careers.smartrecruiters.com/AccorHotel/ca-resorts',
+    world: 'mountain_summer', season: 'summer_north', months: [5, 10], defaultCountry: 'Canada',
+  },
+  {
+    // Canadian Rocky Mountain Resorts (Emerald Lake Lodge, Buffalo Mountain Lodge, Deer Lodge): EasyApply board.
+    id: 'crmr', displayName: 'Canadian Rocky Mountain Resorts', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Canadian Rocky Mountain Resorts', website: 'https://www.crmr.com',
+    careersUrl: 'https://crmr.easyapply.co/', listUrls: ['https://crmr.easyapply.co/'],
+    linkPattern: 'easyapply\\.co/job/[a-z0-9-]+$', titleFrom: 'page', maxJobs: 40,
+    excludeLocation: '\\bCalgary\\b', // the group's laundry and head office, not a lodge
+    excludeTitle: '^Hospitality Opportunities\\b', // a general "join us" post, not one role
+    world: 'mountain_summer', season: 'summer_north', months: [5, 10], defaultCountry: 'Canada',
+  },
+  {
+    id: 'post-hotel', displayName: 'Post Hotel & Spa (Lake Louise)', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Post Hotel & Spa', website: 'https://www.posthotel.com',
+    careersUrl: 'https://posthotel.easyapply.co/', listUrls: ['https://posthotel.easyapply.co/'],
+    linkPattern: 'easyapply\\.co/job/[a-z0-9-]+$', titleFrom: 'page', maxJobs: 30, defaultResort: 'Lake Louise',
+    world: 'mountain_summer', season: 'summer_north', months: [5, 10], defaultCountry: 'Canada',
+  },
+  {
+    // Banff Lodging Co. (Banff Caribou Properties: Banff and Lake Louise hotels, Good Folk): Dayforce.
+    id: 'banff-lodging-co', displayName: 'Banff Lodging Co.', kind: 'dayforce', scope: 'seasonal-employer',
+    company: 'Banff Lodging Co.', website: 'https://www.banfflodgingco.com',
+    namespace: 'banff', boards: ['CANDIDATEPORTAL'], defaultResort: 'Banff',
+    excludeTitle: '^Destination Canada\\b', // the Destination Canada Mobilité Francophone recruiting fair, not a job
+    world: 'mountain_summer', season: 'summer_north', months: [5, 10], defaultCountry: 'Canada',
+  },
+
+  {
+    // Sonora Resort (Discovery Islands, BC): fly-in fishing and wilderness lodge; CareerPlug job pages (JSON-LD).
+    id: 'sonora-resort', displayName: 'Sonora Resort', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Sonora Resort', website: 'https://sonoraresort.com',
+    careersUrl: 'https://sonora-resort.careerplug.com/jobs', listUrls: ['https://sonora-resort.careerplug.com/jobs'],
+    linkPattern: '^https://sonora-resort\\.careerplug\\.com/jobs/\\d+$', titleFrom: 'page', maxJobs: 30,
+    world: 'sea', season: 'summer_north', months: [4, 10], defaultCountry: 'Canada', locationText: 'Sonora Island, BC, Canada',
+  },
+  // ── Wildland firefighting (Land, summer_north) ───────────────────────
+  {
+    // Alberta Wildfire: the Government of Alberta job site's sitemap.xml (robots-allowed; the "wildfire" feed
+    // redirects into the disallowed /services/ path). Wildfire roles by URL slug, and only pages naming the
+    // Forestry and Parks ministry (Alberta Wildfire's). Job pages use schema.org microdata.
+    id: 'alberta-wildfire', displayName: 'Alberta Wildfire', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Alberta Wildfire', website: 'https://www.alberta.ca/wildfire',
+    careersUrl: 'https://www.alberta.ca/alberta-wildfire-recruitment', listUrls: ['https://jobpostings.alberta.ca/sitemap.xml'],
+    linkPattern: `^https://jobpostings\\.alberta\\.ca/job/[^/]*${ALBERTA_WILDFIRE_ROLES}[^/]*/\\d+/?$`, includeText: 'Forestry and Parks',
+    excludePattern: '(Deputy-Minister|Power-Generation|Forest-Officer|Park-Ranger|Junior-Forest-Ranger|Fire-Weather-Network)', titleFrom: 'page', maxJobs: 40,
+    world: 'land', season: 'summer_north', months: [3, 10], defaultCountry: 'Canada',
+  },
+  {
+    // Manitoba Wildfire Service: the Manitoba government's job feed, Fire Ranger crew, initial attack and helitack posts.
+    id: 'manitoba-wildfire', displayName: 'Manitoba Wildfire Service', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Manitoba Wildfire Service', website: 'https://www.gov.mb.ca/wildfire/',
+    careersUrl: 'https://www.gov.mb.ca/govjobs/', listUrls: ['http://jobsearch.gov.mb.ca/rss/newJobPostingsFeed.rss'],
+    linkPattern: '^https?://jobsearch\\.gov\\.mb\\.ca/jow/advancedResult\\.action\\?.*\\bID=\\d+', linkTextPattern: '(fire ranger|helitac|wildfire|wildland|fire crew|initial attack)',
+    maxJobs: 15, world: 'land', season: 'summer_north', months: [4, 9], defaultCountry: 'Canada', locationText: 'Manitoba, Canada',
+  },
+  {
+    // SOPFEU (Quebec's forest fire protection agency): its own job site (glowinthecloud, JobPosting JSON-LD).
+    // Fire crew and aerial detection roles only (its board also lists year-round office and IT posts).
+    id: 'sopfeu', displayName: 'SOPFEU (Québec forest fire protection)', kind: 'pages', scope: 'seasonal-employer', titlePattern: '(pompier|a[ée]ropointeur)',
+    company: 'SOPFEU', website: 'https://www.sopfeu.qc.ca',
+    careersUrl: 'https://www.sopfeu.qc.ca/carrieres/', listUrls: ['https://jobs.glowinthecloud.com/sopfeu-emploi'],
+    linkPattern: '^https://jobs\\.glowinthecloud\\.com/sopfeu-emploi/\\d+$', titleFrom: 'page', maxJobs: 20,
+    world: 'land', season: 'summer_north', months: [4, 9], defaultCountry: 'Canada',
+  },
+  {
+    // Layn Wildfire Service (Kelowna, Nanaimo): BC Wildfire Service contract crews; one page per crew type.
+    id: 'layn-wildfire', displayName: 'Layn Wildfire Service', kind: 'pages', scope: 'seasonal-employer',
+    company: 'Layn Wildfire Service', website: 'https://laynwildfire.ca',
+    careersUrl: 'https://laynwildfire.ca/', listUrls: ['https://laynwildfire.ca/'],
+    linkPattern: '^https://laynwildfire\\.ca/(type-2-fire-crews|type-3-fire-crews|structural-protection-fire-crews)/$', titleFrom: 'page',
+    requireRole: true, expireWhenEmpty: true, maxJobs: 5, locationText: 'Kelowna and Nanaimo, BC, Canada',
+    world: 'land', season: 'summer_north', months: [5, 9], defaultCountry: 'Canada',
+  },
+  // CANADA_FIRE_SOURCES_END
+]
+
+export const SOURCES: SourceConfig[] = [...OWN_SOURCES, ...DIRECTORY_SOURCES, ...EMPLOYER_SOURCES, ...DESTINATION_BOARDS, ...EU_ATS_SOURCES, ...AUSTRALIA_TRAVEL_SOURCES, ...CANADA_FIRE_SOURCES]

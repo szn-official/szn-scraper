@@ -202,6 +202,10 @@ export interface ScraperPlugin {
   readonly excludeDepartment?: RegExp
   /** Keep only postings whose title matches (a transport group's marine roles). */
   readonly titlePattern?: RegExp
+  /** Skip postings whose title matches (a recruiting-event post). */
+  readonly excludeTitle?: RegExp
+  /** Keep only postings whose location matches (a hotel group's resort hotels). */
+  readonly locationPattern?: RegExp
   fetchPostings(ctx: AdapterContext): Promise<RawPosting[]>
 }
 

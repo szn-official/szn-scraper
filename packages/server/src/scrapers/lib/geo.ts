@@ -236,6 +236,11 @@ export const RESORTS: ResortInfo[] = [
   { name: 'Marmot Basin', country: 'Canada', aliases: ['jasper'] },
   { name: 'Nakiska', country: 'Canada' },
   { name: 'Manning Park', country: 'Canada', aliases: ['manning park resort'] },
+  // Quebec (30 Dec 2026, Canada sourcing). Sutton only as "Mont Sutton": The Sutton Place Hotels run Revelstoke's.
+  { name: 'Bromont', country: 'Canada', aliases: ['bromont montagne', 'bromont montagne d experiences'] },
+  { name: "Owl's Head", country: 'Canada', aliases: ['owls head', 'owl s head'] },
+  { name: 'Mont Sutton', country: 'Canada', aliases: ['sutton quebec', 'sutton qc'] },
+  { name: 'Saint-Sauveur', country: 'Canada', aliases: ['sommet saint sauveur', 'st sauveur', 'saint sauveur', 'les sommets', 'sommet morin heights', 'sommet olympia', 'sommet gabriel', 'sommet edelweiss'] },
   // USA
   { name: 'Vail', country: 'United States', aliases: ['vail co'] },
   { name: 'Beaver Creek', country: 'United States' },

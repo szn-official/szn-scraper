@@ -47,7 +47,7 @@ export const WORLD_BLURBS: Record<World, string> = {
   snow: 'Ski resorts, chalets, ski schools and lifts.',
   mountain_summer: 'National parks, mountain lodges, bike parks and summer resorts.',
   sea: 'Yachts, cruise ships, flotillas, beach clubs and dive centres.',
-  land: 'Farms, vineyards, harvests and cattle stations.',
+  land: 'Farms, vineyards, harvests, cattle stations and wildfire crews.',
   on_the_road: 'Holiday reps, tour leaders, hostels and campsites.',
 }
 
@@ -92,4 +92,5 @@ export const CATEGORY_WORLD: Readonly<Record<string, World>> = {
   watersports: 'sea',
   'farm-harvest': 'land',
   'tours-guiding': 'on_the_road',
+  'wildland-firefighting': 'land',
 }

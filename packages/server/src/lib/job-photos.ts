@@ -121,6 +121,7 @@ export const SCENE_PHOTOS: Record<Scene, string[]> = {
   orchard: ['land-orchard-rows', 'land-apple-bin', 'land-picker-bag', 'land-apple-hands', 'land-orchard-crates', 'land-kiwifruit', 'land-kiwi-canopy'],
   vineyard: ['land-grape-harvest', 'land-vine-rows', 'land-vineyard-terraces', 'land-vine-picker', 'land-grape-crates', 'land-vineyard-sunset'],
   cattle: ['land-muster-dawn', 'land-muster-dust', 'land-cattle-yards', 'land-cattle-paddock'],
+  wildfire: ['wildfire-crew-ridge', 'wildfire-drip-torch', 'wildfire-crew-quebec', 'wildfire-crew-line'],
   hostel: ['road-hostel-highlands', 'road-camp-lake', 'road-hostel-lounge', 'road-tent-lake', 'road-tent-peaks', 'road-campsite-meadow'],
   tour: ['road-tour-group', 'road-canyon-trail', 'road-walking-tour', 'road-tour-boat', 'road-tour-stones', 'summer-hikers-cliffs'],
   kitchen: ['kitchen-open', 'kitchen-line', 'kitchen-chefs', 'kitchen-pass', 'kitchen-prep', 'kitchen-brigade'],

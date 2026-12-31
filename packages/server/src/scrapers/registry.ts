@@ -4,7 +4,7 @@ import { fetchWorkdaySites } from './adapters/workday.js'
 import {
   fetchBamboo, fetchPinpoint, fetchSmartRecruiters, fetchSuccessFactorsFeed, fetchTeamtailor,
 } from './adapters/feeds.js'
-import { BELLEVILLE_LIST, adpJobUrl, fetchAdp, fetchTaleoTbe, fetchBreezy, fetchGreenhouse, fetchBelleville, fetchCvManager, fetchManatal, fetchPersonio, fetchRecruitee, fetchWorkable } from './adapters/ats.js'
+import { BELLEVILLE_LIST, DAYFORCE_HOST, adpJobUrl, fetchAdp, fetchClearCompany, fetchDayforce, fetchTaleoTbe, fetchBreezy, fetchGreenhouse, fetchBelleville, fetchCvManager, fetchManatal, fetchPersonio, fetchRecruitee, fetchWorkable } from './adapters/ats.js'
 import { fetchPages } from './adapters/pages.js'
 
 function sourceUrlOf(c: SourceConfig): string {
@@ -26,6 +26,8 @@ function sourceUrlOf(c: SourceConfig): string {
     case 'cvmanager': return c.careersUrl
     case 'belleville': return BELLEVILLE_LIST
     case 'taleo-tbe': return `https://${c.host}/${c.path}/ats/careers/v2/searchResults?org=${c.org}&cws=${c.cws}`
+    case 'dayforce': return `${DAYFORCE_HOST}/${c.culture ?? 'en-US'}/${c.namespace}/${c.boards[0]}`
+    case 'clearcompany': return `https://apply.clearcompany.com/${c.slug}`
   }
 }
 
@@ -45,6 +47,8 @@ function sourceSiteOf(c: SourceConfig): string {
     case 'greenhouse': return `${host}/${c.boards[0]}`.slice(0, 100)
     case 'cvmanager': return `cvmanager.ch/${c.companyId}`.slice(0, 100)
     case 'taleo-tbe': return `${host}/${c.org}`.slice(0, 100)
+    case 'dayforce': return `${host}/${c.namespace}`.slice(0, 100)
+    case 'clearcompany': return `${host}/${c.slug}`.slice(0, 100)
     default: return host
   }
 }
@@ -58,7 +62,7 @@ function buildPlugin(c: SourceConfig): ScraperPlugin {
       case 'workday':
         return fetchWorkdaySites(c.sites.map(s => ({ ...s, company: s.company ?? c.company })), scoped)
       case 'teamtailor': return fetchTeamtailor(c.host, c.company, scoped)
-      case 'smartrecruiters': return fetchSmartRecruiters(c.companyId, c.company, scoped)
+      case 'smartrecruiters': return fetchSmartRecruiters(c.companyId, c.company, scoped, c.query)
       case 'pinpoint': return fetchPinpoint(c.subdomain, c.company, scoped)
       case 'bamboohr': return fetchBamboo(c.subdomain, c.company, scoped)
       case 'successfactors-feed': return fetchSuccessFactorsFeed(c.feedUrl, c.company, scoped)
@@ -67,12 +71,14 @@ function buildPlugin(c: SourceConfig): ScraperPlugin {
       case 'workable': return fetchWorkable(c.account, c.company, scoped)
       case 'breezy': return fetchBreezy(c.subdomain, c.company, scoped)
       case 'manatal': return fetchManatal(c.slug, c.company, scoped)
-      case 'adp': return fetchAdp(c.cid, c.company, scoped)
+      case 'adp': return fetchAdp(c.cid, c.company, scoped, c.ccId, c.lang)
       case 'pages': return fetchPages(c, c.company, scoped)
       case 'greenhouse': return fetchGreenhouse(c.boards, c.company, scoped)
       case 'cvmanager': return fetchCvManager(c.companyId, c.company, scoped, { seasonalOnly: c.seasonalOnly })
       case 'belleville': return fetchBelleville(c.company, scoped)
       case 'taleo-tbe': return fetchTaleoTbe(c.host, c.path, c.org, c.cws, c.company, scoped)
+      case 'dayforce': return fetchDayforce(c.namespace, c.boards, c.culture ?? 'en-US', c.company, scoped)
+      case 'clearcompany': return fetchClearCompany(c.siteId, c.slug, c.company, scoped)
     }
   }
   return {
@@ -94,6 +100,8 @@ function buildPlugin(c: SourceConfig): ScraperPlugin {
     departmentPattern: c.departmentPattern ? new RegExp(c.departmentPattern, 'i') : undefined,
     excludeDepartment: c.excludeDepartment ? new RegExp(c.excludeDepartment, 'i') : undefined,
     titlePattern: c.titlePattern ? new RegExp(c.titlePattern, 'i') : undefined,
+    excludeTitle: c.excludeTitle ? new RegExp(c.excludeTitle, 'i') : undefined,
+    locationPattern: c.locationPattern ? new RegExp(c.locationPattern, 'i') : undefined,
     world: c.world,
     season: c.season,
     seasonMonths: c.months,

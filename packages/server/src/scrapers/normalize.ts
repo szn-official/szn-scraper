@@ -18,7 +18,14 @@ export type NormalizeResult =
 // the full posting stays one click away on the employer's site.
 export const MAX_DESCRIPTION = 8_000
 
-const OPEN_APPLICATION_RE = /^[[(]?\s*((open|general|spontaneous|speculative|unsolicited) application\b|expressions? of interest\s*[-–:]?\s*(20\d\d)?\s*$|(spontanans[öo]kan|initiativbewerbung|spontanbewerbung|candidature spontan[ée]e|candidatura spontanea|avoin hakemus|[åa]pen s[øo]knad)\b)/i
+const OPEN_APPLICATION_RE = /^[[(]?\s*((open|general|spontaneous|speculative|unsolicited) application\b|agency only application\b|(general |seasonal )?expressions? of interest\s*[-–:]?\s*((summer|winter|spring|fall|autumn)\s*)?(20\d\d(\s*\/\s*(20)?\d\d)?)?\s*$|(spontanans[öo]kan|initiativbewerbung|spontanbewerbung|candidature spontan[ée]e|candidatura spontanea|avoin hakemus|[åa]pen s[øo]knad)\b)/i
+/**
+ * Unpaid volunteer and work-exchange posts are not jobs (George, 30 Dec 2026:
+ * paid roles only). Marmot Basin's "Volunteer Opportunity – Snow Host".
+ */
+/** Paid staff who run a volunteer programme ("Volunteer Coordinator"). */
+const VOLUNTEER_STAFF_RE = /\b(coordinator|manager|supervisor|lead|administrator|director)\b/i
+const VOLUNTEER_RE = /\b(volunteers?|volunteering|b[ée]n[ée]vole|b[ée]n[ée]volat|ehrenamt\w*|freiwillige\w*|work ?exchange|workaway|worldpackers|unpaid)\b/i
 /** Multi-year apprenticeships (Lehre, Lehrstelle, apprendistato) are local training, not season work (29 Dec 2026). */
 const APPRENTICESHIP_RE = /^(lehre|lehrling|lehrstelle|lehrberuf|ausbildung zum|ausbildung zur|apprenticeship|apprendistato|apprentissage)\b|\b(lehrling|lehrstelle|apprentice|apprenticeship)\b/i
 
@@ -43,17 +50,20 @@ export function hasFullDescription(storedLength: number | null | undefined): boo
  * departmentPattern / excludeDepartment / titlePattern): why a posting falls
  * outside it, or undefined when it belongs to the source.
  */
-export function outsideSourceScope(plugin: Partial<Pick<ScraperPlugin, 'departmentPattern' | 'excludeDepartment' | 'titlePattern'>>, raw: Pick<RawPosting, 'title' | 'department'>, listing = false): string | undefined {
+export function outsideSourceScope(plugin: Partial<Pick<ScraperPlugin, 'departmentPattern' | 'excludeDepartment' | 'titlePattern' | 'excludeTitle' | 'locationPattern'>>, raw: Pick<RawPosting, 'title' | 'department'> & Partial<Pick<RawPosting, 'locationText' | 'city'>>, listing = false): string | undefined {
   const dept = raw.department ?? ''
+  const where = [raw.locationText, raw.city].filter(Boolean).join(', ')
+  if (plugin.locationPattern && where && !plugin.locationPattern.test(where)) return 'outside source locations'
   // On a listing (before the job page is read) a missing title or department is not yet known.
   if (listing && !raw.title?.trim() && !dept) return undefined
   if (plugin.departmentPattern && !(listing && !dept) && !plugin.departmentPattern.test(dept)) return 'other department'
   if (plugin.excludeDepartment && dept && plugin.excludeDepartment.test(dept)) return 'excluded department'
+  if (plugin.excludeTitle && raw.title && plugin.excludeTitle.test(raw.title)) return 'excluded title'
   if (plugin.titlePattern && !(listing && !raw.title?.trim()) && !plugin.titlePattern.test(raw.title ?? '')) return 'outside source roles'
   return undefined
 }
 
-export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 'sourceSite' | 'defaultCompany' | 'companyWebsite' | 'displayName' | 'excludeLocation'> & Partial<Pick<ScraperPlugin, 'defaultResort' | 'defaultCountry' | 'preferTitleResort' | 'world' | 'season' | 'seasonMonths' | 'requireRole' | 'companyProfileId' | 'departmentPattern' | 'excludeDepartment' | 'titlePattern'>>, raw: RawPosting, now = new Date()): NormalizeResult {
+export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 'sourceSite' | 'defaultCompany' | 'companyWebsite' | 'displayName' | 'excludeLocation'> & Partial<Pick<ScraperPlugin, 'defaultResort' | 'defaultCountry' | 'preferTitleResort' | 'world' | 'season' | 'seasonMonths' | 'requireRole' | 'companyProfileId' | 'departmentPattern' | 'excludeDepartment' | 'titlePattern' | 'excludeTitle' | 'locationPattern'>>, raw: RawPosting, now = new Date()): NormalizeResult {
   // `title` (the source's own, whitespace-normalised) drives the gate, season
   // and contract type; the stored display title is cleaned of that metadata.
   const title = raw.title?.replace(/\s+/g, ' ').trim()
@@ -69,6 +79,7 @@ export function normalizePosting(plugin: Pick<ScraperPlugin, 'id' | 'scope' | 's
   // "Open application" placeholders are a way to apply, not a job
   if (OPEN_APPLICATION_RE.test(title)) return { ok: false, reason: 'open application' }
   if (APPRENTICESHIP_RE.test(title)) return { ok: false, reason: 'apprenticeship' }
+  if (VOLUNTEER_RE.test(title) && !VOLUNTEER_STAFF_RE.test(title)) return { ok: false, reason: 'unpaid volunteer', closed: true }
 
   if (plugin.excludeLocation && raw.locationText && plugin.excludeLocation.test(raw.locationText)) {
     return { ok: false, reason: 'excluded location' }
