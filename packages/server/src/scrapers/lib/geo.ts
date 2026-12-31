@@ -413,6 +413,29 @@ export function findResort(text: string | undefined | null): ResortInfo | undefi
   return best?.value
 }
 
+// Big Canadian towns that are not ski resorts, so "Vancouver, CA" stays Canada.
+const CANADIAN_CITIES = new Set(['vancouver', 'toronto', 'montreal', 'calgary', 'edmonton', 'ottawa', 'quebec city', 'victoria bc', 'kelowna', 'kamloops', 'canmore', 'golden', 'nelson', 'squamish', 'halifax', 'winnipeg', 'whitehorse', 'dawson city', 'yellowknife'])
+
+/**
+ * "CA" in a structured location is Canada's ISO code or California's postal
+ * code. "Death Valley, CA" (a town, then CA) is California; "CA" alone, a
+ * Canadian province or town beside it ("Banff, AB, CA", "Vancouver, CA") or a
+ * Canadian resort is Canada. Another country part wins ("Tahoe, CA, US").
+ */
+function caMeans(text: string, parts: string[]): string | undefined {
+  const others = parts.filter(p => p !== 'ca')
+  for (const p of others) {
+    for (const m of COUNTRY_ALL_MATCHERS) {
+      if (m.re.test(` ${p} `) && m.len === p.length) return m.value
+    }
+  }
+  if (others.length === 0) return 'Canada'
+  if (others.some(p => CANADIAN_CITIES.has(p))) return 'Canada'
+  const resort = findResort(text)
+  if (resort) return resort.country
+  return 'United States'
+}
+
 /**
  * Find a country. `structured` = a short location string like
  * "Beaver Creek, CO, US" where 2-letter codes are meaningful.
@@ -423,6 +446,11 @@ export function findCountry(text: string | undefined | null, structured = false)
     // Check the comma-separated parts from the end: "City, Region, Country"
     const parts = text.split(/[,|/]/).map(p => fold(p)).filter(Boolean).reverse()
     for (const p of parts) {
+      if (p === 'ca') {
+        const ca = caMeans(text, parts)
+        if (ca) return ca
+        continue
+      }
       for (const m of COUNTRY_ALL_MATCHERS) {
         if (m.re.test(` ${p} `) && m.len === p.length) return m.value
       }
