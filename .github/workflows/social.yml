@@ -1,0 +1,160 @@
+name: Social posts
+
+# SZN's Instagram (@sznxofficial) and Facebook Page posts, built from the jobs
+# feed (code synced from szn-official/szn-new: scripts/social-review.ts,
+# packages/server/src/social; docs there in docs/social.md). Added 1 Jan 2027.
+# Public repo, so these Actions minutes are free.
+#
+#   generate  after each SCHEDULED "Job scraper" run succeeds (Mon/Wed/Fri),
+#             or Run workflow -> generate: builds up to 3 posts, renders the
+#             slides to Supabase Storage (bucket "social").
+#   publish   12:30 and 18:00 London (cron below covers GMT and BST): posts
+#             what is due, one post per run, then prunes old slide files.
+#
+# THE SWITCH is config/social-switch.txt (SOCIAL_AUTOPUBLISH=0 off / 1 on).
+# Off: generate stores drafts as 'pending' and the scheduled publish job is
+# skipped, so nothing is ever posted. On: posts that pass every check go out.
+#
+# Secrets: SUPABASE_ACCESS_TOKEN (Management API: SQL + the Storage key),
+# META_PAGE_ACCESS_TOKEN (SZN Page token; used only by meta-check (GET calls)
+# and, with the switch on, publish-due --live). Nothing secret is printed.
+
+on:
+  workflow_run:
+    workflows: ["Job scraper"]
+    types: [completed]
+  schedule:
+    - cron: "30 11 * * *" # 12:30 London in summer (BST)
+    - cron: "30 12 * * *" # 12:30 London in winter (GMT)
+    - cron: "0 17 * * *"  # 18:00 London in summer (BST)
+    - cron: "0 18 * * *"  # 18:00 London in winter (GMT)
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "check = switch + Meta token (read-only) + dry-run publish; generate = build drafts now; publish = post what is due (only when the switch is on, else a dry run)"
+        type: choice
+        options: ["check", "generate", "publish"]
+        default: "check"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: social-posts
+  cancel-in-progress: false
+
+env:
+  PROJECT_REF: sktmfehcdnpgbtxpdgwj
+  SUPABASE_URL: https://sktmfehcdnpgbtxpdgwj.supabase.co
+  SOCIAL_SITE_URL: ${{ vars.SITE_URL || 'https://sznofficial.com' }}
+
+jobs:
+  switch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      on: ${{ steps.s.outputs.on }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: config
+      - id: s
+        run: |
+          if grep -qx 'SOCIAL_AUTOPUBLISH=1' config/social-switch.txt; then
+            echo "on=1" >> "$GITHUB_OUTPUT"; echo "Social auto-posting is ON (config/social-switch.txt)"
+          else
+            echo "on=0" >> "$GITHUB_OUTPUT"; echo "Social auto-posting is OFF (config/social-switch.txt): nothing will be posted"
+          fi
+
+  generate:
+    needs: switch
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'schedule') ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'generate')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Cache Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.56.1-chromium-${{ runner.os }}
+      - name: Chromium for rendering
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx playwright install-deps chromium; else npx playwright install --with-deps chromium; fi
+      - name: Generate posts
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SOCIAL_AUTOPUBLISH: ${{ needs.switch.outputs.on }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then echo "::error::SUPABASE_ACCESS_TOKEN secret is not set"; exit 1; fi
+          npx tsx scripts/social-review.ts generate | tee "$RUNNER_TEMP/generate.json"
+          echo "### Social posts generated (switch: $([ "$SOCIAL_AUTOPUBLISH" = 1 ] && echo ON || echo OFF, drafts only))" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.posts[]? | "- \(.kind // "?"): \(.status // .skipped // .error // "?")\(if .scheduled_at then " at \(.scheduled_at)" else "" end)\(if .suggested_at then " (slot \(.suggested_at))" else "" end)"' "$RUNNER_TEMP/generate.json" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Keep the undo logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-review-logs-generate
+          path: social-review-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: switch
+    if: >-
+      (github.event_name == 'schedule' && needs.switch.outputs.on == '1') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.action == 'publish' || inputs.action == 'check'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Meta token check (read-only, GET calls only)
+        env:
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: |
+          if [ -z "${META_PAGE_ACCESS_TOKEN:-}" ]; then echo "::error::META_PAGE_ACCESS_TOKEN secret is not set"; exit 1; fi
+          npx tsx scripts/social-review.ts meta-check
+      - name: Publish what is due
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          SOCIAL_AUTOPUBLISH: ${{ needs.switch.outputs.on }}
+          ACTION: ${{ inputs.action || 'publish' }}
+        run: |
+          set -euo pipefail
+          # --live only with the switch on (the CLI refuses --live without SOCIAL_AUTOPUBLISH=1 anyway).
+          if [ "$SOCIAL_AUTOPUBLISH" = "1" ] && [ "$ACTION" = "publish" ]; then
+            npx tsx scripts/social-review.ts publish-due --live --limit 1
+          else
+            echo "Dry run (switch off or check): no Meta writes"
+            npx tsx scripts/social-review.ts publish-due --limit 1
+          fi
+      - name: Free old slide files
+        if: needs.switch.outputs.on == '1' && inputs.action != 'check'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: npx tsx scripts/social-review.ts prune
+      - name: Keep the undo logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-review-logs-publish
+          path: social-review-logs/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -13,6 +13,15 @@ This code is copied from the private SZN monorepo (`szn-official/szn-new`), whic
 - `packages/server`: the scraper (`src/scrapers/cli.ts`) and the shared text/description helpers it uses.
 - `packages/database`: the Prisma schema and client (`@szn/database`).
 
+## Social posts (Instagram + Facebook Page)
+
+`.github/workflows/social.yml` turns the jobs feed into SZN's Instagram (@sznxofficial) and Facebook Page posts with `scripts/social-review.ts` (copied from szn-new with the scraper; docs: `docs/social.md` in szn-new).
+
+- After each scheduled scraper run it generates up to 3 posts and renders their slides (Playwright Chromium; place photos are fetched from sznofficial.com).
+- At 12:30 and 18:00 London it publishes what is due, one post per run.
+- **The switch:** `config/social-switch.txt`. `SOCIAL_AUTOPUBLISH=0` (now) = drafts only, nothing is posted; `SOCIAL_AUTOPUBLISH=1` = posts go out. Edit that one line to turn posting on or off.
+- Run workflow → `check` verifies the switch and the Meta token (read-only) without posting.
+
 ## Run locally
 
 ```bash

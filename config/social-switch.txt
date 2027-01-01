@@ -1,0 +1,11 @@
+# SZN social auto-posting: THE SWITCH (Instagram @sznxofficial + the SZN Facebook Page).
+#
+#   SOCIAL_AUTOPUBLISH=0  off: .github/workflows/social.yml still generates drafts after each
+#                         Mon/Wed/Fri scraper run (stored as 'pending', nothing is scheduled)
+#                         and the 12:30 / 18:00 publish runs are skipped. Nothing is posted.
+#   SOCIAL_AUTOPUBLISH=1  on: drafts that pass every check are scheduled and posted at
+#                         12:30 and 18:00 London, one post per slot.
+#
+# Off since 31 Dec 2026 (George: "Don't post yet"). Change only when George says so.
+# How to flip it, and what happens next: docs/social.md "The switch" in szn-official/szn-new.
+SOCIAL_AUTOPUBLISH=0
