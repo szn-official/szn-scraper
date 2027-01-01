@@ -151,6 +151,13 @@ export interface AdapterContext {
    * Optional: without it (unit tests) adapters request nothing extra for dates.
    */
   needsPostedAt?: (url: string) => boolean
+  /**
+   * URLs of this source's live stored jobs that are still listing-only stubs
+   * (no full description), no-description ones first, then oldest first.
+   * Adapters with a second way to a job's text (Alterra's careers site) fill
+   * them even when the listing that would name them failed. Optional.
+   */
+  heldStubs?: () => string[]
   log: (msg: string) => void
 }
 

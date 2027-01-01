@@ -77,6 +77,8 @@ export async function fetchSmartRecruiters(companyId: string, company: string, c
   let offset = 0
   let total = Infinity
   let budget = ctx.detailBudget
+  let detailFailed = 0
+  let firstDetailError: string | undefined
   while (offset < total && offset < 2000) {
     const res = await ctx.http.json<SmartRecruitersList>(
       `https://api.smartrecruiters.com/v1/companies/${companyId}/postings?limit=100&offset=${offset}${query ? `&${query}` : ''}`,
@@ -96,12 +98,17 @@ export async function fetchSmartRecruiters(companyId: string, company: string, c
           raw.descriptionHtml = ['companyDescription', 'jobDescription', 'qualifications', 'additionalInformation']
             .map(k => (s[k]?.text ? `<h3>${s[k]?.title ?? ''}</h3>${s[k]?.text}` : ''))
             .join('')
-        } catch { /* listing data is enough */ }
+        } catch (err) {
+          // Listing data is enough for this run; the stub gets its detail on a later one.
+          detailFailed++
+          firstDetailError ??= err instanceof Error ? err.message : String(err)
+        }
       }
       out.push(raw)
     }
     offset += 100
   }
+  if (detailFailed) ctx.log(`detail requests failed: ${detailFailed} (first: ${firstDetailError})`)
   return out
 }
 
@@ -215,6 +222,8 @@ export async function fetchBamboo(sub: string, company: string, ctx: AdapterCont
   const list = await ctx.http.json<BambooList>(`https://${sub}.bamboohr.com/careers/list`)
   const out: RawPosting[] = []
   let budget = ctx.detailBudget
+  let detailFailed = 0
+  let firstDetailError: string | undefined
   for (const p of list.result) {
     const raw = mapBamboo(sub, company, p)
     // The list has no date: the detail (also read for stored jobs still missing one) has datePosted.
@@ -226,10 +235,15 @@ export async function fetchBamboo(sub: string, company: string, ctx: AdapterCont
         raw.descriptionHtml = d.result?.jobOpening?.description
         raw.postedAt = parsePostedDate(d.result?.jobOpening?.datePosted)
         raw.postedChecked = true
-      } catch { /* listing is enough */ }
+      } catch (err) {
+        // The listing is enough for this run; the stub gets its detail on a later one.
+        detailFailed++
+        firstDetailError ??= err instanceof Error ? err.message : String(err)
+      }
     }
     out.push(raw)
   }
+  if (detailFailed) ctx.log(`detail requests failed: ${detailFailed} (first: ${firstDetailError})`)
   return out
 }
 

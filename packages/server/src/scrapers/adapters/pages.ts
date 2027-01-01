@@ -64,6 +64,22 @@ export function pageDescriptionHtml(html: string): string | undefined {
   return htmlToText(body).trim().length >= 200 ? body : undefined
 }
 
+/**
+ * A job page's labelled info boxes ("info-box" accordions: a header button
+ * naming the section, a body with its text), as <h3> + body per non-empty box.
+ * Undefined unless they add up to a real advert.
+ */
+export function pageInfoBoxesHtml(html: string): string | undefined {
+  const parts: string[] = []
+  const re = /<div\b[^>]*class="[^"]*\binfo-box\b[^"]*"[^>]*>[\s\S]*?\baria-label="([^"]+)"[\s\S]*?<div\b[^>]*class="[^"]*\binfo-box__body\b[^"]*"[^>]*>([\s\S]*?)<\/div>/gi
+  for (const m of html.matchAll(re)) {
+    const body = m[2].replace(/<(script|style|form|iframe)\b[\s\S]*?<\/\1>/gi, '').trim()
+    if (htmlToText(body).trim()) parts.push(`<h3>${m[1].trim()}</h3>${body}`)
+  }
+  const out = parts.join('')
+  return htmlToText(out).trim().length >= 80 ? out : undefined
+}
+
 /** md5 of what we take from a job page (title + text), to spot an unchanged page. */
 export function postingHash(raw: Pick<RawPosting, 'title' | 'descriptionHtml' | 'locationText'>): string {
   return createHash('md5').update(`${raw.title}\n${raw.locationText ?? ''}\n${htmlToText(raw.descriptionHtml)}`, 'utf8').digest('hex')
@@ -697,6 +713,12 @@ export async function fetchPages(cfg: PagesConfig, company: string, ctx: Adapter
       raw.postedAt ??= postedFromHtml(page.text, new Date())
       raw.postedChecked = true
       if (ld.length && isFlattenedDescription(raw.descriptionHtml)) raw.descriptionHtml = pageDescriptionHtml(page.text) ?? raw.descriptionHtml
+      // A one-line JSON-LD description whose page has the advert in labelled
+      // boxes (Paznaun-Ischgl crew board: Responsibilities / Qualifications / Benefits).
+      if (ld.length && htmlToText(raw.descriptionHtml).trim().length < 200) {
+        const boxes = pageInfoBoxesHtml(page.text)
+        if (boxes) raw.descriptionHtml = `<p>${htmlToText(raw.descriptionHtml).trim()}</p>${boxes}`
+      }
       raw.url = url // the page we read is the canonical job URL
       if (cfg.includeText && !new RegExp(cfg.includeText, 'i').test(page.text)) continue
       if (!raw.locationText && cfg.locationFromLink && text) raw.locationText = text

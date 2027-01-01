@@ -9,7 +9,7 @@
  */
 import type { SourceScope } from './lib/classify.js'
 import type { SeasonKind, World } from '../lib/worlds.js'
-import type { WorkdaySite } from './adapters/workday.js'
+import type { CareerSite, WorkdaySite } from './adapters/workday.js'
 import type { PagesConfig } from './adapters/pages.js'
 import { EU_EMPLOYERS, type DirectoryEmployer } from './eu-employers.js'
 
@@ -55,7 +55,7 @@ interface Base {
 }
 
 export type SourceConfig =
-  | (Base & { kind: 'workday'; careersUrl: string; sites: Array<Omit<WorkdaySite, 'company'> & { company?: string; brandFromBullet?: boolean }> })
+  | (Base & { kind: 'workday'; careersUrl: string; sites: Array<Omit<WorkdaySite, 'company'> & { company?: string; brandFromBullet?: boolean }>; /** The group's own careers site, for job text Workday won't give (workday.ts fillFromCareerSite). */ careerSite?: CareerSite })
   | (Base & { kind: 'teamtailor'; host: string })
   | (Base & { kind: 'smartrecruiters'; companyId: string; /** Extra posting-API filters, e.g. 'country=ca' (Accor's ~10k postings). */ query?: string })
   | (Base & { kind: 'pinpoint'; subdomain: string })
@@ -123,6 +123,9 @@ const OWN_SOURCES: SourceConfig[] = [
     id: 'alterra', displayName: 'Alterra Mountain Company', kind: 'workday', scope: 'ski-employer',
     company: 'Alterra Mountain Company', website: 'https://www.alterramtnco.com',
     careersUrl: 'https://jobs.alterramtnco.com', detailBudget: 120,
+    // Stubs (Workday 429s from GitHub's runners) get their text from the careers
+    // site's own job pages: up to 200 pages a run, ~4 min at the 1 s host delay (1 Jan 2027).
+    careerSite: { origin: 'https://jobs.alterramtnco.com', budget: 200 },
     sites: ALTERRA_SITES.map(([site, company]) => ({ host: 'alterra.wd1.myworkdayjobs.com', tenant: 'alterra', site, company })),
   },
   {

@@ -1,6 +1,7 @@
 import type { AdapterContext, RawPosting } from '../types.js'
 import { HttpError } from '../lib/http.js'
 import { parsePostedDate, parseRelativePosted } from '../lib/posted.js'
+import { htmlToText } from '../lib/text.js'
 
 /**
  * Workday "CXS" JSON API, the same endpoints a Workday career site calls:
@@ -108,7 +109,7 @@ export function applyWorkdayDetail(raw: RawPosting, d: WorkdayDetailResponse): R
   }
 }
 
-export async function fetchWorkdaySites(sites: WorkdaySite[], ctx: AdapterContext): Promise<RawPosting[]> {
+export async function fetchWorkdaySites(sites: WorkdaySite[], ctx: AdapterContext, opts: { careerSite?: CareerSite } = {}): Promise<RawPosting[]> {
   const out: RawPosting[] = []
   let detailsLeft = ctx.detailBudget
   let detailBlocked = false
@@ -160,9 +161,214 @@ export async function fetchWorkdaySites(sites: WorkdaySite[], ctx: AdapterContex
       out.push(posting)
     }
   }
+  if (opts.careerSite) {
+    try {
+      await fillFromCareerSite(opts.careerSite, sites, out, ctx)
+    } catch (err) {
+      ctx.log(`career site ${opts.careerSite.origin}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
   if (errors.length) {
     if (!out.length) throw new Error(errors.join('; '))
     ctx.log(`partial: ${errors.join('; ')}`)
   }
   return out
+}
+
+// ── The group's own careers site, for job text Workday won't give us ───────
+//
+// From GitHub's runners Workday answers 429 to most Alterra listing and detail
+// calls (run 52750382681, 30 Dec 2026: 18 of 19 sites and every detail), so
+// most Alterra jobs stayed listing-only stubs ("… See the full job description
+// and apply on the employer's site"), 349 of 409 on 1 Jan 2027. Alterra's
+// own careers site (jobs.alterramtnco.com, not behind Workday's limiter)
+// lists every posting 20 to a page with its Workday link, and serves each
+// job as one server-rendered page with the full advert. So after the Workday
+// pass, each stub (a new posting read without its detail, or a stored stub)
+// is matched to its careers-site page through the Workday link and its text
+// taken from there, within a per-run page budget: no-description postings
+// first, then stored stubs oldest first, so a few runs cover them all.
+
+export interface CareerSite {
+  /** e.g. https://jobs.alterramtnco.com */
+  origin: string
+  /** Max job pages read per run. */
+  budget: number
+  /** Max listing pages (20 postings each) read per run. */
+  maxListPages?: number
+}
+
+export interface CareerListing {
+  /** The careers site's own job id (the last part of its job page URL). */
+  id: string
+  reqId?: string
+  title?: string
+  address?: string
+  department?: string
+  /** The posting's Workday page. */
+  workdayUrl: string
+}
+
+/** The last path part of a Workday job URL ("Ride-Operator--…_JR131631"), lower-cased: the same with or without the location part. */
+export function workdayJobKey(url: string): string | undefined {
+  try {
+    const path = new URL(url).pathname
+    if (!/\/job\//i.test(path)) return undefined
+    const last = path.split('/').filter(Boolean).pop()
+    return last ? decodeURIComponent(last).toLowerCase() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The Workday site a job URL belongs to (/en-US/{site}/job/…), lower-cased. */
+function workdaySiteOf(url: string): string | undefined {
+  return url.match(/myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/]+)\/job\//)?.[1]?.toLowerCase()
+}
+
+const unescapeRsc = (s: string) => s.replace(/\\(["\\/])/g, '$1').replace(/\\u0026/g, '&')
+
+/**
+ * Postings on one careers-site listing page. The page embeds its search
+ * results (Google Cloud Talent Solution "job" objects) in the Next.js
+ * payload: job name …/jobs/{id}, requisitionId, title, addresses and the
+ * Workday link in applicationInfo.uris.
+ */
+export function parseCareerListing(html: string): { total?: number; jobs: CareerListing[] } {
+  const text = unescapeRsc(html)
+  const total = Number(text.match(/"totalSize":(\d+)/)?.[1]) || undefined
+  const jobs: CareerListing[] = []
+  const starts = [...text.matchAll(/"job":\{"name":"projects\/[^"]*\/jobs\/(\d+)"/g)]
+  for (let i = 0; i < starts.length; i++) {
+    const m = starts[i]
+    const chunk = text.slice(m.index!, starts[i + 1]?.index ?? m.index! + 20_000)
+    const workdayUrl = chunk.match(/"applicationInfo":\{"uris":\["(https:\/\/[^"]*myworkdayjobs\.com[^"]*)"/)?.[1]
+    if (!workdayUrl) continue
+    jobs.push({
+      id: m[1],
+      workdayUrl,
+      reqId: chunk.match(/"requisitionId":"([^"]+)"/)?.[1],
+      title: chunk.match(/"title":"((?:[^"\\]|\\.)*)"/)?.[1],
+      address: chunk.match(/"addresses":\["((?:[^"\\]|\\.)*)"/)?.[1],
+      department: chunk.match(/"department":\{"stringValues":\["((?:[^"\\]|\\.)*)"/)?.[1],
+    })
+  }
+  return { total, jobs }
+}
+
+/** Job page URLs in the careers site's jobs sitemap, by the careers site's job id (their last path part). */
+export function parseCareerSitemap(xml: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)) {
+    const loc = m[1].replace(/&amp;/g, '&')
+    const id = loc.match(/\/(\d{6,})\/?$/)?.[1]
+    if (id) out.set(id, loc)
+  }
+  return out
+}
+
+/** The advert on a careers-site job page: its "Job Description" section, without the heading. */
+export function careerPageDescription(html: string): string | undefined {
+  const start = html.search(/<section\b[^>]*class="[^"]*\bjobDescription\b[^"]*"[^>]*>/i)
+  if (start < 0) return undefined
+  const rest = html.slice(start)
+  const end = rest.search(/<\/section>/i)
+  let body = (end > 0 ? rest.slice(0, end) : rest).replace(/^<section\b[^>]*>/i, '')
+  body = body.replace(/^\s*<h2\b[^>]*>[\s\S]*?<\/h2>/i, '').replace(/<(script|style|noscript|svg|form|iframe)\b[\s\S]*?<\/\1>/gi, '')
+  // The page's own footer to the advert: "Req Id / Posted At" box and "View All Jobs" link.
+  const foot = body.search(/<div\b[^>]*class="[^"]*\bjobReqDetails\b|<a\b[^>]*class="[^"]*\bjobBackLink\b/i)
+  if (foot >= 0) body = body.slice(0, foot)
+  return htmlToText(body).trim().length >= 50 ? body.trim() : undefined
+}
+
+/** The "Posted At" date in a careers-site job page's details box. */
+export function careerPagePostedAt(html: string): Date | undefined {
+  const m = html.match(/Posted At:\s*(?:<!--\s*-->)?\s*([A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} \d{4})/)
+  if (!m) return undefined
+  const d = new Date(`${m[1]} 00:00:00 UTC`)
+  return Number.isNaN(d.getTime()) ? undefined : d
+}
+
+export async function fillFromCareerSite(cs: CareerSite, sites: WorkdaySite[], out: RawPosting[], ctx: AdapterContext): Promise<void> {
+  const listed = new Map<string, RawPosting>()
+  for (const p of out) {
+    const key = workdayJobKey(p.url)
+    if (key && !p.unchanged) listed.set(key, p)
+  }
+  // New postings read without their detail first, then stored stubs (oldest first).
+  const want: Array<{ key: string; url: string; raw?: RawPosting }> = []
+  for (const [key, raw] of listed) {
+    if (!htmlToText(raw.descriptionHtml).trim() && !ctx.isKnown(raw.url)) want.push({ key, url: raw.url, raw })
+  }
+  const queued = new Set(want.map(w => w.key))
+  for (const url of ctx.heldStubs?.() ?? []) {
+    const key = workdayJobKey(url)
+    if (!key || queued.has(key)) continue
+    queued.add(key)
+    want.push({ key, url, raw: listed.get(key) })
+  }
+  if (!want.length) return
+
+  // The careers site's listing: Workday link -> careers-site job id.
+  const byKey = new Map<string, CareerListing>()
+  const maxPages = cs.maxListPages ?? 40
+  let pages = 1
+  for (let page = 1; page <= pages && page <= maxPages; page++) {
+    const res = parseCareerListing(await ctx.http.text(`${cs.origin}/jobs?page=${page}`))
+    if (page === 1) pages = Math.ceil((res.total ?? res.jobs.length) / 20)
+    if (!res.jobs.length) break
+    for (const j of res.jobs) {
+      const key = workdayJobKey(j.workdayUrl)
+      if (key && !byKey.has(key)) byKey.set(key, j)
+    }
+  }
+  const pageUrl = parseCareerSitemap(await ctx.http.text(`${cs.origin}/sitemap-jobs.xml`))
+  const siteCompany = new Map(sites.map(s => [s.site.toLowerCase(), s.company]))
+
+  let budget = cs.budget
+  let filled = 0
+  let notListed = 0
+  let failed = 0
+  let firstError: string | undefined
+  for (const w of want) {
+    const j = byKey.get(w.key)
+    const loc = j && pageUrl.get(j.id)
+    if (!j || !loc) { notListed++; continue }
+    if (budget <= 0) break
+    budget--
+    try {
+      const html = await ctx.http.text(loc)
+      const req = w.key.match(/_(jr\d+)(?:-\d+)?$/i)?.[1]
+      // The page must be this posting's: it links to the same requisition on Workday.
+      if (req && !html.toLowerCase().includes(`_${req}`)) { failed++; firstError ??= `${loc}: not ${req}`; continue }
+      const desc = careerPageDescription(html)
+      if (!desc) { failed++; firstError ??= `${loc}: no job description`; continue }
+      const postedAt = careerPagePostedAt(html)
+      if (w.raw) {
+        w.raw.descriptionHtml = desc
+        w.raw.postedAt ??= postedAt
+      } else {
+        const site = workdaySiteOf(w.url)
+        out.push({
+          externalId: w.key.match(/_(jr\d+(?:-\d+)?)$/i)?.[1]?.toUpperCase() ?? w.key,
+          title: j.title ?? '',
+          url: w.url,
+          descriptionHtml: desc,
+          locationText: j.address,
+          department: j.department,
+          companyName: (site && siteCompany.get(site)) || sites[0]?.company,
+          postedAt,
+        })
+      }
+      filled++
+    } catch (err) {
+      failed++
+      firstError ??= err instanceof Error ? err.message : String(err)
+      if (err instanceof HttpError && (err.status === 429 || err.status === 403)) break
+    }
+  }
+  ctx.log(`career site: job text for ${filled} of ${want.length} stubs` +
+    (notListed ? `, ${notListed} not listed there` : '') +
+    (failed ? `, ${failed} failed (first: ${firstError})` : '') +
+    (want.length - filled - notListed - failed > 0 ? `, ${want.length - filled - notListed - failed} left for the next run` : ''))
 }

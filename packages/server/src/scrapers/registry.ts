@@ -60,7 +60,7 @@ function buildPlugin(c: SourceConfig): ScraperPlugin {
     const scoped = { ...ctx, detailBudget: ctx.detailBudget >= 0 ? Math.min(ctx.detailBudget, own) : own }
     switch (c.kind) {
       case 'workday':
-        return fetchWorkdaySites(c.sites.map(s => ({ ...s, company: s.company ?? c.company })), scoped)
+        return fetchWorkdaySites(c.sites.map(s => ({ ...s, company: s.company ?? c.company })), scoped, { careerSite: c.careerSite })
       case 'teamtailor': return fetchTeamtailor(c.host, c.company, scoped)
       case 'smartrecruiters': return fetchSmartRecruiters(c.companyId, c.company, scoped, c.query)
       case 'pinpoint': return fetchPinpoint(c.subdomain, c.company, scoped)

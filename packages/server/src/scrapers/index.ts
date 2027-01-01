@@ -116,6 +116,11 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
         const meta = row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta) ? row.meta as Record<string, unknown> : {}
         return !row.source_posted_at && !meta.posted_checked
       },
+      heldStubs: () => [...existing.values()]
+        .filter(r => r.status === 'active' && !r.hidden && r.external_url && !hasFullDescription(r.desc_len))
+        // loadExisting is oldest first; a stable sort keeps that within each group
+        .sort((a, b) => Number(a.desc_len > 0) - Number(b.desc_len > 0))
+        .map(r => r.external_url as string),
       listedScope: prefix => { listedScopes.push(prefix) },
       relevant: raw => !(p.excludeLocation && raw.locationText && p.excludeLocation.test(raw.locationText))
         && !outsideSourceScope(p, raw, true)
