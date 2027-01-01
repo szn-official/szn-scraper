@@ -93,6 +93,7 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
   const r = emptyResult(p)
   const log = (m: string) => opts.log?.(`[${p.id}] ${m}`)
   let partial = false
+  let scopedListing = false
   const listedScopes: string[] = []
   try {
     const existing: Map<string, ExistingJob> = store ? await store.loadExisting(p.sourceSite) : new Map()
@@ -121,7 +122,11 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
         // loadExisting is oldest first; a stable sort keeps that within each group
         .sort((a, b) => Number(a.desc_len > 0) - Number(b.desc_len > 0))
         .map(r => r.external_url as string),
+      heldLive: () => [...existing.values()]
+        .filter(r => r.status === 'active' && r.external_url)
+        .map(r => r.external_url as string),
       listedScope: prefix => { listedScopes.push(prefix) },
+      scopedListing: () => { scopedListing = true },
       relevant: raw => !(p.excludeLocation && raw.locationText && p.excludeLocation.test(raw.locationText))
         && !outsideSourceScope(p, raw, true)
         && isSeasonJob({ title: raw.title, locationText: [raw.locationText, raw.city].filter(Boolean).join(', '), department: raw.department, employmentType: raw.employmentType, scope: p.scope, world: p.world }).relevant,
@@ -227,10 +232,10 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
       const closedN = await store.archiveClosed(closed)
       if (closedN) log(`not open any more (full / closed / season over / ad too old): archived ${closedN}`)
       const activeHeld = [...existing.values()].filter(e => e.status === 'active').length
+      // Expire only under the prefixes that were listed in full this run.
+      const inScope = (url: string) => listedScopes.some(pre => url.startsWith(pre))
+      const scoped = new Map([...existing].filter(([url]) => inScope(url)))
       if (partial && listedScopes.length) {
-        // Expire only under the prefixes that were listed in full this run.
-        const inScope = (url: string) => listedScopes.some(pre => url.startsWith(pre))
-        const scoped = new Map([...existing].filter(([url]) => inScope(url)))
         const held = [...scoped.values()].filter(e => e.status === 'active').length
         const seenIn = [...seen].filter(inScope).length
         if (held > 10 && seenIn < held * MIN_RATIO_TO_ARCHIVE) log(`skipping expiry: ${seenIn} found vs ${held} held on fully listed sites`)
@@ -252,7 +257,13 @@ export async function runOne(p: ScraperPlugin, store: ScraperStore | null, http:
       // missing MISSES_TO_ARCHIVE runs in a row. Not when the source returned
       // nothing at all with errors (an outage, not a closed job).
       if (!(seen.size === 0 && r.errors.length > 0)) {
-        const gone = await store.noteMissing(existing, seen)
+        // A partly listed source that lists by prefix (Workday sites) only
+        // counts misses under the prefixes it listed in full, none when it
+        // listed none: a site whose listing failed wasn't looked at (1 Jan
+        // 2027: 191 Alterra jobs archived as "missing" after two runs where
+        // Workday 429'd 18 of 19 sites).
+        const byScope = partial && (listedScopes.length > 0 || scopedListing)
+        const gone = await store.noteMissing(byScope ? scoped : existing, seen)
         if (gone) log(`missing ${MISSES_TO_ARCHIVE} runs in a row: archived ${gone}`)
         r.jobsArchived += gone
       }

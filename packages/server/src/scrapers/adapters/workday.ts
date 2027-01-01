@@ -114,7 +114,9 @@ export async function fetchWorkdaySites(sites: WorkdaySite[], ctx: AdapterContex
   let detailsLeft = ctx.detailBudget
   let detailBlocked = false
   const throttled = new Set<string>()
+  const listedSites = new Set<string>()
   const errors: string[] = []
+  ctx.scopedListing?.()
   for (const s of sites) {
     const base = `https://${s.host}/wday/cxs/${s.tenant}/${s.site}`
     const listed: Array<{ raw: RawPosting; path: string }> = []
@@ -141,6 +143,7 @@ export async function fetchWorkdaySites(sites: WorkdaySite[], ctx: AdapterContex
       continue
     }
     ctx.listedScope?.(workdayJobUrl(s, '/'))
+    listedSites.add(s.site.toLowerCase())
     for (const { raw, path } of listed) {
       let posting = raw
       // Detail for new postings, and for stored ones still missing the posted date
@@ -163,7 +166,7 @@ export async function fetchWorkdaySites(sites: WorkdaySite[], ctx: AdapterContex
   }
   if (opts.careerSite) {
     try {
-      await fillFromCareerSite(opts.careerSite, sites, out, ctx)
+      await fillFromCareerSite(opts.careerSite, sites, out, ctx, listedSites)
     } catch (err) {
       ctx.log(`career site ${opts.careerSite.origin}: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -289,7 +292,7 @@ export function careerPagePostedAt(html: string): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d
 }
 
-export async function fillFromCareerSite(cs: CareerSite, sites: WorkdaySite[], out: RawPosting[], ctx: AdapterContext): Promise<void> {
+export async function fillFromCareerSite(cs: CareerSite, sites: WorkdaySite[], out: RawPosting[], ctx: AdapterContext, listedSites: Set<string> = new Set()): Promise<void> {
   const listed = new Map<string, RawPosting>()
   for (const p of out) {
     const key = workdayJobKey(p.url)
@@ -304,24 +307,62 @@ export async function fillFromCareerSite(cs: CareerSite, sites: WorkdaySite[], o
   for (const url of ctx.heldStubs?.() ?? []) {
     const key = workdayJobKey(url)
     if (!key || queued.has(key)) continue
+    // Its Workday site was listed in full without it: gone, not a stub to fill.
+    const site = workdaySiteOf(url)
+    if (!listed.has(key) && site && listedSites.has(site)) continue
     queued.add(key)
     want.push({ key, url, raw: listed.get(key) })
   }
-  if (!want.length) return
+  const allSitesListed = sites.every(site => listedSites.has(site.site.toLowerCase()))
+  if (!want.length && allSitesListed) return
 
   // The careers site's listing: Workday link -> careers-site job id.
   const byKey = new Map<string, CareerListing>()
   const maxPages = cs.maxListPages ?? 40
   let pages = 1
+  let total = 0
+  let read = 0
   for (let page = 1; page <= pages && page <= maxPages; page++) {
     const res = parseCareerListing(await ctx.http.text(`${cs.origin}/jobs?page=${page}`))
-    if (page === 1) pages = Math.ceil((res.total ?? res.jobs.length) / 20)
+    if (page === 1) {
+      total = res.total ?? 0
+      pages = Math.ceil((total || res.jobs.length) / 20)
+    }
     if (!res.jobs.length) break
+    read = page
     for (const j of res.jobs) {
       const key = workdayJobKey(j.workdayUrl)
       if (key && !byKey.has(key)) byKey.set(key, j)
     }
   }
+  // Read to the end and (near enough) every posting parsed: a full listing of the group.
+  const complete = total > 0 && read >= pages && byKey.size >= total * 0.95
+
+  // Stored jobs on sites whose Workday listing failed this run but that the
+  // careers site still lists: found (unchanged), so a throttled run neither
+  // counts them missing nor expires them; with the careers listing complete,
+  // every site counts as listed and jobs on neither listing expire.
+  let stillListed = 0
+  if (complete) {
+    const inOut = new Set(out.map(p => workdayJobKey(p.url)).filter(Boolean))
+    for (const url of ctx.heldLive?.() ?? []) {
+      const key = workdayJobKey(url)
+      const site = workdaySiteOf(url)
+      if (!key || inOut.has(key) || !byKey.has(key) || (site && listedSites.has(site))) continue
+      inOut.add(key)
+      // A stub gets its text below when the budget allows; until then it stands as stored.
+      if (!queued.has(key)) { out.push({ externalId: key, title: '', url, unchanged: true }); stillListed++ }
+    }
+    // Only sites the careers site carries at all: one it doesn't show isn't covered by it.
+    const onCareerSite = new Set([...byKey.values()].map(j => workdaySiteOf(j.workdayUrl)).filter(Boolean))
+    for (const site of sites) {
+      const id = site.site.toLowerCase()
+      if (!listedSites.has(id) && onCareerSite.has(id)) ctx.listedScope?.(workdayJobUrl(site, '/'))
+    }
+  }
+  const report = (msg: string) => ctx.log(`career site: ${byKey.size} postings listed${complete ? '' : ` (incomplete: ${read}/${pages} pages, total ${total})`}` +
+    (stillListed ? `; ${stillListed} stored jobs still listed there` : '') + msg)
+  if (!want.length) { report(''); return }
   const pageUrl = parseCareerSitemap(await ctx.http.text(`${cs.origin}/sitemap-jobs.xml`))
   const siteCompany = new Map(sites.map(s => [s.site.toLowerCase(), s.company]))
 
@@ -367,7 +408,17 @@ export async function fillFromCareerSite(cs: CareerSite, sites: WorkdaySite[], o
       if (err instanceof HttpError && (err.status === 429 || err.status === 403)) break
     }
   }
-  ctx.log(`career site: job text for ${filled} of ${want.length} stubs` +
+  // Stubs on the careers site whose page wasn't read this run (budget): still found.
+  if (complete) {
+    const inOut = new Set(out.map(p => workdayJobKey(p.url)).filter(Boolean))
+    for (const w of want) {
+      if (w.raw || inOut.has(w.key) || !byKey.has(w.key)) continue
+      const site = workdaySiteOf(w.url)
+      if (site && listedSites.has(site)) continue
+      out.push({ externalId: w.key, title: '', url: w.url, unchanged: true })
+    }
+  }
+  report(`; job text for ${filled} of ${want.length} stubs` +
     (notListed ? `, ${notListed} not listed there` : '') +
     (failed ? `, ${failed} failed (first: ${firstError})` : '') +
     (want.length - filled - notListed - failed > 0 ? `, ${want.length - filled - notListed - failed} left for the next run` : ''))

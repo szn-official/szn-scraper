@@ -145,6 +145,12 @@ export interface AdapterContext {
    */
   listedScope?: (urlPrefix: string) => void
   /**
+   * The adapter reports every prefix it listed in full (listedScope), so on a
+   * partial run only jobs under those prefixes were looked at: misses are
+   * counted there alone, and none at all when no prefix was listed. Optional.
+   */
+  scopedListing?: () => void
+  /**
    * Whether a posting still needs the employer's posted date: new to us, or
    * stored without one and never looked for. Adapters whose listing carries
    * no date spend a detail/page request (within detailBudget) on these.
@@ -158,6 +164,12 @@ export interface AdapterContext {
    * them even when the listing that would name them failed. Optional.
    */
   heldStubs?: () => string[]
+  /**
+   * URLs of all this source's live stored jobs. An adapter with a complete
+   * second listing (Alterra's careers site) marks the ones still listed
+   * there as found (unchanged) when its main listing failed. Optional.
+   */
+  heldLive?: () => string[]
   log: (msg: string) => void
 }
 
