@@ -126,6 +126,8 @@ function lit(value: unknown, cast = 'jsonb'): string {
   return `$${tag}$${body}$${tag}$::${cast}`
 }
 const txt = (v: string | null | undefined) => (v == null ? 'NULL' : lit(v, 'text'))
+/** sznapp.social_post.id is uuid; a text literal never compares with it. */
+const uid = (v: string) => `${lit(v, 'text')}::uuid`
 const arr = (v: string[]) => `ARRAY(SELECT jsonb_array_elements_text(${lit(v)}))::text[]`
 
 const out = (v: unknown) => process.stdout.write(`${JSON.stringify(v, null, 2)}\n`)
@@ -306,7 +308,7 @@ type PostRow = {
 
 async function getPost(id: string): Promise<PostRow> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) die(`bad id ${id}`)
-  const r = await sql<PostRow>(`SELECT * FROM sznapp.social_post WHERE id = ${txt(id)}`)
+  const r = await sql<PostRow>(`SELECT * FROM sznapp.social_post WHERE id = ${uid(id)}`)
   return r[0] ?? die(`no post ${id}`)
 }
 
@@ -382,21 +384,21 @@ async function generate() {
     const id = randomUUID()
     const inserted = await sql<{ id: string }>(`
       INSERT INTO sznapp.social_post (id, kind, platforms, status, dedupe_key, subject, feature_keys, slides, caption, captions, link_url, suggested_at, generator)
-      VALUES (${txt(id)}, ${txt(d.kind)}, ${arr(d.platforms)}, 'pending', ${txt(d.dedupeKey)}, ${lit(d.subject)}, ${arr(d.featureKeys)}, ${lit(d.slides)},
+      VALUES (${uid(id)}, ${txt(d.kind)}, ${arr(d.platforms)}, 'pending', ${txt(d.dedupeKey)}, ${lit(d.subject)}, ${arr(d.featureKeys)}, ${lit(d.slides)},
               ${txt(d.caption)}, ${lit(d.captions)}, ${txt(d.linkUrl)}, ${txt(d.suggestedAt)}::timestamptz, ${txt(GENERATOR)})
       ON CONFLICT (dedupe_key) DO NOTHING RETURNING id::text`, false)
     if (!inserted[0]) { results.push({ dedupe_key: d.dedupeKey, skipped: 'already generated' }); continue }
     log.add({ op: 'created', id, paths: [] })
     try {
       const media = await renderAndUpload(id, d.slides, formatsFor(d.platforms))
-      await sql(`UPDATE sznapp.social_post SET media = ${lit(media)}, updated_at = now() WHERE id = ${txt(id)}`, false)
+      await sql(`UPDATE sznapp.social_post SET media = ${lit(media)}, updated_at = now() WHERE id = ${uid(id)}`, false)
       log.add({ op: 'created', id, paths: allPaths(media) })
       let verdict: Row = {}
       if (!auto) {
         const held = autoApproveIssues(d, lastFits)
         const why = AUTOPUBLISH ? 'held (--hold)' : 'auto-publish is off (SOCIAL_AUTOPUBLISH unset)'
         const note = !AUTOPUBLISH && !held.length ? HELD_BY_SWITCH_NOTE : `${why}${held.length ? `; checks: ${held.join('; ')}` : '; all checks passed'}`
-        await sql(`UPDATE sznapp.social_post SET review_note = ${txt(note.slice(0, 1000))}, updated_at = now() WHERE id = ${txt(id)}`, false)
+        await sql(`UPDATE sznapp.social_post SET review_note = ${txt(note.slice(0, 1000))}, updated_at = now() WHERE id = ${uid(id)}`, false)
         verdict = { status: 'pending', auto: 'off', checks: held }
       } else {
         const held = autoApproveIssues(d, lastFits)
@@ -405,17 +407,17 @@ async function generate() {
           const slot = freeSlots(new Date(Math.max(Date.now(), new Date(d.suggestedAt).getTime())), 1, await takenSlots())[0] ?? d.suggestedAt
           const a = approval({ suggestedAt: slot, now: new Date() })
           await sql(`UPDATE sznapp.social_post SET status = ${txt(a.status)}, scheduled_at = ${txt(a.scheduledAt)}::timestamptz, reviewed_at = now(),
-                     review_note = 'auto-approved: all checks passed', updated_at = now() WHERE id = ${txt(id)} AND status = 'pending'`, false)
+                     review_note = 'auto-approved: all checks passed', updated_at = now() WHERE id = ${uid(id)} AND status = 'pending'`, false)
           verdict = { status: a.status, scheduled_at: a.scheduledAt, auto: 'approved' }
         } else {
-          await sql(`UPDATE sznapp.social_post SET review_note = ${txt(`held for review: ${held.join('; ')}`.slice(0, 1000))}, updated_at = now() WHERE id = ${txt(id)}`, false)
+          await sql(`UPDATE sznapp.social_post SET review_note = ${txt(`held for review: ${held.join('; ')}`.slice(0, 1000))}, updated_at = now() WHERE id = ${uid(id)}`, false)
           verdict = { status: 'pending', auto: 'held', held }
         }
       }
       results.push({ id, kind: d.kind, slides: d.slides.length, suggested_at: d.suggestedAt, preview: urlsFor(media, 'portrait')[0], ...verdict })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      await sql(`UPDATE sznapp.social_post SET error = ${txt(`render failed: ${msg}`.slice(0, 500))}, updated_at = now() WHERE id = ${txt(id)}`, false)
+      await sql(`UPDATE sznapp.social_post SET error = ${txt(`render failed: ${msg}`.slice(0, 500))}, updated_at = now() WHERE id = ${uid(id)}`, false)
       results.push({ id, kind: d.kind, error: `render failed: ${msg}` })
     }
   }
@@ -500,7 +502,7 @@ async function caption() {
     main = text
     if (!platform) captions = deriveCaptions(text, { kind: p.kind, linkUrl: p.link_url ?? '/jobs', suggestedAt: p.scheduled_at ?? p.suggested_at ?? new Date().toISOString(), captions: p.captions })
   } else captions[platform] = text
-  await sql(`UPDATE sznapp.social_post SET caption = ${txt(main)}, captions = ${lit(captions)}, updated_at = now() WHERE id = ${txt(p.id)}`, false)
+  await sql(`UPDATE sznapp.social_post SET caption = ${txt(main)}, captions = ${lit(captions)}, updated_at = now() WHERE id = ${uid(p.id)}`, false)
   out({ id: p.id, caption: main, captions, log: log.path })
 }
 
@@ -508,7 +510,7 @@ async function rerender(p: PostRow, slides: Slide[], log: ReturnType<typeof logg
   const media = await renderAndUpload(p.id, slides, formatsFor(p.platforms))
   const jobKeys = slideJobIds(slides).map(id => `job:${id}`)
   const keys = [...p.feature_keys.filter(k => !k.startsWith('job:')), ...jobKeys]
-  await sql(`UPDATE sznapp.social_post SET slides = ${lit(slides)}, media = ${lit(media)}, feature_keys = ${arr(keys)}, error = NULL, updated_at = now() ${extra} WHERE id = ${txt(p.id)}`, false)
+  await sql(`UPDATE sznapp.social_post SET slides = ${lit(slides)}, media = ${lit(media)}, feature_keys = ${arr(keys)}, error = NULL, updated_at = now() ${extra} WHERE id = ${uid(p.id)}`, false)
   // Old files go once the row points at the new ones (undo re-renders from the old slide data if needed).
   const old = allPaths(p.media).filter(x => !allPaths(media).includes(x))
   log.add({ op: 'updated', id: p.id, before: { media_replaced: old } })
@@ -542,7 +544,7 @@ async function refresh() {
   await snapshot(p, log)
   const slides = withoutJobs(p.slides, gone)
   if (!slides) {
-    await sql(`UPDATE sznapp.social_post SET status = 'rejected', review_note = 'every featured role closed', reviewed_at = now(), updated_at = now() WHERE id = ${txt(p.id)}`, false)
+    await sql(`UPDATE sznapp.social_post SET status = 'rejected', review_note = 'every featured role closed', reviewed_at = now(), updated_at = now() WHERE id = ${uid(p.id)}`, false)
     out({ id: p.id, rejected: 'every featured role closed', log: log.path })
     return
   }
@@ -643,7 +645,7 @@ async function approve() {
   const log = logger('approve')
   await snapshot(p, log)
   await sql(`UPDATE sznapp.social_post SET status = ${txt(a.status)}, scheduled_at = ${txt(a.scheduledAt)}::timestamptz, platforms = ${arr(platforms)},
-             reviewed_at = now(), review_note = ${txt(arg('--note') ?? p.review_note)}, updated_at = now() WHERE id = ${txt(p.id)}`, false)
+             reviewed_at = now(), review_note = ${txt(arg('--note') ?? p.review_note)}, updated_at = now() WHERE id = ${uid(p.id)}`, false)
   out({ id: p.id, status: a.status, scheduled_at: a.scheduledAt, platforms, log: log.path })
 }
 
@@ -652,7 +654,7 @@ async function reject() {
   if (['published', 'publishing'].includes(p.status)) die(`post is ${p.status}; use undo on its publish log`)
   const log = logger('reject')
   await snapshot(p, log)
-  await sql(`UPDATE sznapp.social_post SET status = 'rejected', review_note = ${txt((arg('--reason') ?? 'rejected in review').slice(0, 300))}, reviewed_at = now(), updated_at = now() WHERE id = ${txt(p.id)}`, false)
+  await sql(`UPDATE sznapp.social_post SET status = 'rejected', review_note = ${txt((arg('--reason') ?? 'rejected in review').slice(0, 300))}, reviewed_at = now(), updated_at = now() WHERE id = ${uid(p.id)}`, false)
   out({ id: p.id, status: 'rejected', log: log.path })
 }
 
@@ -721,7 +723,7 @@ async function publishDue() {
   const promoted = live && !id ? await promoteHeld() : []
   const due = await sql<PostRow>(`
     SELECT * FROM sznapp.social_post
-    WHERE ${id ? `id = ${txt(id)} AND status IN ('approved', 'scheduled', 'failed')` : `status IN ('approved', 'scheduled') AND coalesce(scheduled_at, now()) <= now() AND coalesce(scheduled_at, now()) > now() - interval '${STALE_HOURS} hours'`}
+    WHERE ${id ? `id = ${uid(id)} AND status IN ('approved', 'scheduled', 'failed')` : `status IN ('approved', 'scheduled') AND coalesce(scheduled_at, now()) <= now() AND coalesce(scheduled_at, now()) > now() - interval '${STALE_HOURS} hours'`}
     ORDER BY scheduled_at NULLS FIRST LIMIT ${limit}`)
   const log = logger('publish')
   const now = new Date()
@@ -747,13 +749,13 @@ async function publishDue() {
     const jobs = await jobsById(ids)
     const closed = ids.filter(x => { const j = jobs.get(x); return !j || !isFeaturable(j, now) })
     if (closed.length) {
-      if (live) await sql(`UPDATE sznapp.social_post SET status = 'failed', error = ${txt(`roles no longer live: ${closed.join(', ')}; run refresh`)}, updated_at = now() WHERE id = ${txt(p.id)}`, false)
+      if (live) await sql(`UPDATE sznapp.social_post SET status = 'failed', error = ${txt(`roles no longer live: ${closed.join(', ')}; run refresh`)}, updated_at = now() WHERE id = ${uid(p.id)}`, false)
       report.push({ id: p.id, blocked: 'roles no longer live', closed })
       continue
     }
     if (live) {
       await snapshot(p, log)
-      await sql(`UPDATE sznapp.social_post SET status = 'publishing', updated_at = now() WHERE id = ${txt(p.id)}`, false)
+      await sql(`UPDATE sznapp.social_post SET status = 'publishing', updated_at = now() WHERE id = ${uid(p.id)}`, false)
     }
     const results: Partial<Record<SocialPlatform, PlatformResult>> = { ...(p.results ?? {}) }
     for (const platform of todo) {
@@ -779,11 +781,11 @@ async function publishDue() {
       const status = statusAfter(targets, results)
       const errors = Object.entries(results).filter(([, r]) => r && !r.ok).map(([k, r]) => `${k}: ${r!.error}`).join('; ')
       await sql(`UPDATE sznapp.social_post SET status = ${txt(status)}, results = ${lit(results)},
-                   instagram_media_id = ${txt(results.instagram?.ok ? results.instagram.id ?? null : p.instagram_media_id)},
-                   facebook_post_id = ${txt(results.facebook?.ok ? results.facebook.id ?? null : p.facebook_post_id)},
-                   tiktok_publish_id = ${txt(results.tiktok?.ok ? results.tiktok.id ?? null : p.tiktok_publish_id)},
+                   instagram_media_id = ${uid(results.instagram?.ok ? results.instagram.id ?? null : p.instagram_media_id)},
+                   facebook_post_id = ${uid(results.facebook?.ok ? results.facebook.id ?? null : p.facebook_post_id)},
+                   tiktok_publish_id = ${uid(results.tiktok?.ok ? results.tiktok.id ?? null : p.tiktok_publish_id)},
                    error = ${txt(errors || null)}, published_at = ${status === 'published' ? 'now()' : 'published_at'}, updated_at = now()
-                 WHERE id = ${txt(p.id)}`, false)
+                 WHERE id = ${uid(p.id)}`, false)
     }
     report.push({ id: p.id, kind: p.kind, dry_run: !live, results, ...(targets.length < p.platforms.length ? { tiktok: 'off (postponed)' } : {}), ...(live ? {} : { not_configured: missing }) })
   }
@@ -817,7 +819,7 @@ async function promoteHeld(): Promise<Row[]> {
     await snapshot(r, log)
     const ok = await sql<{ id: string }>(`UPDATE sznapp.social_post SET status = 'scheduled', scheduled_at = ${txt(at)}::timestamptz, reviewed_at = now(),
                  review_note = 'auto-approved at go-live: all checks passed (held while the switch was off)', updated_at = now()
-               WHERE id = ${txt(r.id)} AND status = 'pending' RETURNING id::text`, false)
+               WHERE id = ${uid(r.id)} AND status = 'pending' RETURNING id::text`, false)
     if (ok[0]) done.push({ id: r.id, kind: r.kind, scheduled_at: at })
   }
   return done
@@ -843,7 +845,7 @@ async function undo() {
     if (e.op === 'created') {
       if (!e.paths.length) continue // the second entry for the same post carries the files
       // Auto-approved posts that haven't gone out yet ('approved' / 'scheduled') go too; published ones stay.
-      const r = await sql<{ id: string }>(`DELETE FROM sznapp.social_post WHERE id = ${txt(e.id)} AND status IN ('pending', 'approved', 'scheduled', 'rejected', 'failed') RETURNING id::text`, false)
+      const r = await sql<{ id: string }>(`DELETE FROM sznapp.social_post WHERE id = ${uid(e.id)} AND status IN ('pending', 'approved', 'scheduled', 'rejected', 'failed') RETURNING id::text`, false)
       if (r[0]) { await removeFiles(e.paths).catch(() => 0); done.push({ deleted: e.id }) } else done.push({ kept: e.id, why: 'publishing or published since' })
     } else if (e.op === 'updated' && 'media_replaced' in e.before) {
       continue // files are re-rendered on demand; the old ones are pruned later
@@ -853,7 +855,7 @@ async function undo() {
                    slides = ${lit(b.slides ?? [])}, media = ${lit(b.media ?? {})}, scheduled_at = ${txt(b.scheduled_at ?? null)}::timestamptz,
                    platforms = ${arr(b.platforms ?? DEFAULT_PLATFORMS)}, review_note = ${txt(b.review_note ?? null)},
                    reviewed_at = ${txt(b.reviewed_at ?? null)}::timestamptz, error = ${txt(b.error ?? null)}, feature_keys = ${arr(b.feature_keys ?? [])}, updated_at = now()
-                 WHERE id = ${txt(e.id)}`, false)
+                 WHERE id = ${uid(e.id)}`, false)
       done.push({ restored: e.id, status: b.status })
     } else if (e.op === 'published') {
       if (e.platform === 'facebook' && e.external_id) {
@@ -864,7 +866,7 @@ async function undo() {
   }
   if (log.command === 'publish') {
     const ids = [...new Set(log.entries.map(e => e.id))]
-    if (ids.length) await sql(`UPDATE sznapp.social_post SET status = 'rejected', review_note = 'publish undone', updated_at = now() WHERE id = ANY (${arr(ids)})`, false)
+    if (ids.length) await sql(`UPDATE sznapp.social_post SET status = 'rejected', review_note = 'publish undone', updated_at = now() WHERE id = ANY (${arr(ids)}::uuid[])`, false)
   }
   out({ undone: file, done, remove_by_hand: manual })
 }
@@ -892,7 +894,7 @@ async function prune() {
   for (const r of rows) {
     if (dry) { removed += allPaths(r.media).length; continue }
     removed += await removeFiles(allPaths(r.media))
-    await sql(`UPDATE sznapp.social_post SET media = jsonb_build_object('pruned_at', now()::text), updated_at = now() WHERE id = ${txt(r.id)}`, false)
+    await sql(`UPDATE sznapp.social_post SET media = jsonb_build_object('pruned_at', now()::text), updated_at = now() WHERE id = ${uid(r.id)}`, false)
   }
   out({ days, dry_run: dry, posts: rows.length, files_removed: removed })
 }
