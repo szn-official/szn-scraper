@@ -329,7 +329,9 @@ async function generate() {
   const recent = exists ? await sql<{ kind: SocialKind; feature_keys: string[]; created_at: string; status: string; template: string | null }>(`
     SELECT kind, feature_keys, created_at::text, status, subject ->> 'caption_template' AS template FROM sznapp.social_post WHERE created_at > now() - interval '120 days'`) : []
   // "New" = since the last job drop was generated (Mon/Wed/Fri cadence), at most 7 days back, at least 2.
-  const lastDrop = recent.filter(r => r.kind === 'job_drop').map(r => new Date(r.created_at).getTime()).sort((a, b) => b - a)[0]
+  // A rejected drop never went out, so it doesn't move the window (1 Jan 2027: rejecting and regenerating
+  // shrank "new" to 2 days and dropped Niseko's roles from the drop).
+  const lastDrop = recent.filter(r => r.kind === 'job_drop' && r.status !== 'rejected').map(r => new Date(r.created_at).getTime()).sort((a, b) => b - a)[0]
   const since = arg('--since') ? new Date(arg('--since')!) : new Date(Math.min(now.getTime() - 2 * 86_400_000, Math.max(lastDrop ?? 0, now.getTime() - 7 * 86_400_000)))
   if (Number.isNaN(since.getTime())) die('bad --since')
   const onlyPlace = arg('--place')
