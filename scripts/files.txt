@@ -49,6 +49,7 @@ packages/server/src/scrapers/types.ts
 packages/server/src/social/captions.ts
 packages/server/src/social/hashtags.ts
 packages/server/src/social/index.ts
+packages/server/src/social/job-filters.ts
 packages/server/src/social/media.ts
 packages/server/src/social/meta.ts
 packages/server/src/social/photo-seasons.ts

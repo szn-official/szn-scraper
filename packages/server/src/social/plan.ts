@@ -6,6 +6,7 @@ import { resortKey } from '../lib/facets.js'
 import { CAPTION_TEMPLATE_GAP, captionFor } from './captions.js'
 import { categoryLabel, regionOf, SOCIAL_PERKS, type SocialPerk } from './hashtags.js'
 import { assignPhotos, type PhotoCatalogue } from './photos.js'
+import { deskRoleReason } from './job-filters.js'
 import { cleanTitle, perkChips } from './text.js'
 import {
   DEFAULT_PLATFORMS, JOB_DEDUPE_DAYS, MAX_SLIDES, SUBJECT_REST_DAYS,
@@ -85,9 +86,14 @@ const DAY = 86_400_000
 const CLOSED_TITLE = /\b(filled|closed|waitlist|wait list|reserve list|talent pool|pourvu|complet)\b/i
 const CLOSED_TEXT = /(fully (recruited|booked|staffed)|applications? (are |is )?(now )?closed|position (has been )?filled|no longer (accepting|recruiting|hiring)|recruitment (is )?(now )?closed|we are full|poste pourvu)/i
 
-/** True when a job may be featured: live, visible, not full, not closed, not past its deadline or end. */
+/**
+ * True when a job may be featured: live, visible, not full, not closed, not past its deadline or end,
+ * and seasonal resort work (not an office / tech role: job-filters.ts, George 1 Jan 2027).
+ * Every post and every count on a slide is built from featurable jobs only.
+ */
 export function isFeaturable(job: JobRow, now: Date): boolean {
   if (job.status !== 'active' || job.hidden || job.filled || job.closedAt) return false
+  if (deskRoleReason(job.title, job.category)) return false
   if (job.deadline && new Date(job.deadline).getTime() < now.getTime()) return false
   if (job.endDate && new Date(job.endDate).getTime() < now.getTime()) return false
   if (CLOSED_TITLE.test(job.title) || CLOSED_TEXT.test(job.text)) return false

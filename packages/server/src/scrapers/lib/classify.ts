@@ -55,6 +55,10 @@ const CAT_MATCHERS = CATEGORIES.flatMap(c =>
  * instructor, not childcare; "Snowmaking Supervisor" is mountain ops.
  */
 const STRONG_RULES: Array<[RegExp, CategoryKey]> = [
+  // Software / QA / data roles are IT, not Maintenance: "engineer" alone is a
+  // maintenance term (1 Jan 2027: HTM Niseko "HTM - QA Engineer" was filed
+  // under Maintenance & Facilities). Hotel, lift and marine engineers unchanged.
+  [/\b(qa|quality assurance|software|dev ?ops|data|cloud|network|web|front ?end|back ?end|full ?stack|test automation|site reliability|machine learning|platform|it) (engineer|developer|tester|architect)s?\b|\b(software|web|app|ios|android) (developer|programmer)s?\b|\bdevops\b|\bqa (tester|analyst|lead|specialist)s?\b/, 'it'],
   // Not ski teaching (28 Dec 2026: Holland America's "Instructor, Driver
   // Safety and Training", TUI/Neilson tennis and swim coaches were Ski Instructor).
   [/\binstructor driver\b|\bdriv(er|ing) (safety|training|trainer|instructor)s?\b|\bcdl (trainer|instructor|training)\b/, 'driver'],
